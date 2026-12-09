@@ -31,5 +31,7 @@ describe("tokens", () => {
     expect(ROOM_CODE_RE.test(c)).toBe(true);
     expect(await callaRoomCode("9DdX2ft4Gxk3R9sVQ7qPZa")).toBe(c);
     expect(await callaRoomCode("other")).not.toBe(c);
+    // Fixed vector shared with Calla's video adapter: both sides must produce this.
+    expect(await callaRoomCode("test-uid-123")).toBe("c-zqd3kibzzff3");
   });
 });
