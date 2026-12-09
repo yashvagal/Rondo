@@ -1,0 +1,364 @@
+// Rondo Worker: host API (behind Cloudflare Access), guest join, the room sockets, the media proxy,
+// recording uploads, and the cron that enforces the usage cap and recording retention.
+
+import { hostEmail } from "./access";
+import { type Env, num } from "./env";
+import { mediaProxy } from "./proxy";
+import { ROOM_CODE_RE, callaRoomCode, newRoomCode, randomId, signToken, verifyToken } from "./tokens";
+import { checkUsage, computeUsage, currentCap } from "./usage";
+
+export { Room } from "./room";
+
+const json = (body: unknown, status = 200, headers?: HeadersInit) =>
+  Response.json(body, { status, headers: { "Cache-Control": "no-store", ...(headers || {}) } });
+const err = (status: number, error: string, message?: string) => json({ error, message: message ?? error }, status);
+
+const cleanName = (v: unknown, fallback: string) => {
+  const s = typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 60) : "";
+  return s || fallback;
+};
+
+async function readJson<T>(request: Request, max = 16 * 1024): Promise<T | null> {
+  const len = Number(request.headers.get("Content-Length") || "0");
+  if (len > max) return null;
+  const text = await request.text();
+  if (text.length > max) return null;
+  try {
+    return JSON.parse(text || "{}") as T;
+  } catch {
+    return null;
+  }
+}
+
+interface RoomRow {
+  code: string;
+  title: string;
+  kind: string;
+  created_at: number;
+  last_used_at: number | null;
+  active: number;
+}
+
+async function getRoom(env: Env, code: string): Promise<RoomRow | null> {
+  return env.DB.prepare("SELECT code, title, kind, created_at, last_used_at, active FROM rooms WHERE code = ? AND archived = 0").bind(code).first<RoomRow>();
+}
+
+// Calla rooms (c-xxxxxxxxxxxx) need no setup: Calla derives the code from the booking uid. Guests see a
+// virtual room (nothing is written for them, so random codes can't fill the database); the row is made
+// when a host opens it.
+const CALLA_VIRTUAL = (code: string): RoomRow => ({ code, title: "Calla meeting", kind: "calla", created_at: Date.now(), last_used_at: null, active: 0 });
+
+async function getRoomOrCalla(env: Env, code: string): Promise<RoomRow | null> {
+  return (await getRoom(env, code)) ?? (code.startsWith("c-") ? CALLA_VIRTUAL(code) : null);
+}
+
+async function getOrCreateCallaRoom(env: Env, code: string): Promise<RoomRow | null> {
+  const existing = await getRoom(env, code);
+  if (existing || !code.startsWith("c-")) return existing;
+  await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, 'Calla meeting', 'calla', 'calla', ?)").bind(code, Date.now()).run();
+  return getRoom(env, code);
+}
+
+function roomStub(env: Env, code: string) {
+  return env.ROOM.get(env.ROOM.idFromName(code));
+}
+
+async function forwardSocket(env: Env, request: Request, code: string, title: string, headers: Record<string, string>) {
+  const h = new Headers(request.headers);
+  h.set("X-Rondo-Room", code);
+  h.set("X-Rondo-Title", title.slice(0, 120));
+  for (const [k, v] of Object.entries(headers)) h.set(k, v);
+  return roomStub(env, code).fetch(new Request("https://room/ws", { headers: h }));
+}
+
+const ROOM_IN_PATH = /^[a-z0-9-]{3,20}$/;
+
+async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
+  const parts = url.pathname.split("/").filter(Boolean); // ["api", ...]
+  const method = request.method;
+
+  if (url.pathname === "/api/health") return json({ ok: true, cap: await currentCap(env) });
+
+  // ---------- guests (no account) ----------
+  if (parts[1] === "guest" && parts[2] === "rooms" && parts[3]) {
+    const code = parts[3];
+    if (!ROOM_CODE_RE.test(code)) return err(404, "no_room", "This link isn't a Rondo meeting.");
+    const room = await getRoomOrCalla(env, code);
+    if (!room) return err(404, "no_room", "This link isn't a Rondo meeting.");
+    if (method === "GET" && parts.length === 4) return json({ code: room.code, title: room.title, cap: await currentCap(env) });
+    if (method === "POST" && parts[4] === "knock") {
+      const cap = await currentCap(env);
+      if (cap === "halt" || cap === "stop_new") return err(503, "usage_cap", "Meetings are paused for the rest of the month.");
+      const body = await readJson<{ name?: string }>(request);
+      if (!body) return err(400, "bad_request");
+      const pid = `g${randomId(15)}`;
+      const name = cleanName(body.name, "Guest");
+      const token = await signToken(env.TOKEN_SECRET, { r: code, p: pid, n: name, role: "guest", exp: Math.floor(Date.now() / 1000) + 12 * 3600 });
+      return json({ token, pid, name, title: room.title });
+    }
+    return err(405, "method_not_allowed");
+  }
+
+  // ---------- recording uploads (anyone in a recorded call, with an upload token) ----------
+  if (parts[1] === "rec" && method === "POST" && parts.length === 4) {
+    return handleRecUpload(request, env, url, parts[2], Number(parts[3]));
+  }
+
+  // ---------- hosts (Cloudflare Access) ----------
+  if (parts[1] !== "host") return err(404, "not_found");
+  // Local development only: DEV_HOST_EMAIL comes from .dev.vars for wrangler dev. Never set it in Cloudflare.
+  const devHost = env.DEV_HOST_EMAIL || null;
+  const email = devHost ?? (await hostEmail(request, env));
+  if (!email) return err(401, "sign_in", "Sign in as a host.");
+
+  if (parts[2] === "me" && method === "GET") {
+    const usage = await computeUsage(env);
+    return json({ email, usage: { state: usage.state, usedGb: +(usage.usedBytes / 1e9).toFixed(1), thresholds: usage.thresholds, exact: usage.actualBytes !== null } });
+  }
+
+  if (parts[2] === "rooms" && parts.length === 3) {
+    if (method === "GET") {
+      const rows = await env.DB.prepare("SELECT code, title, kind, created_at, last_used_at, active FROM rooms WHERE archived = 0 ORDER BY COALESCE(last_used_at, created_at) DESC LIMIT 50").all<RoomRow>();
+      return json({ rooms: rows.results });
+    }
+    if (method === "POST") {
+      const body = await readJson<{ title?: string; kind?: string }>(request);
+      if (!body) return err(400, "bad_request");
+      const kind = body.kind === "named" ? "named" : "instant";
+      const title = cleanName(body.title, kind === "instant" ? "Quick meeting" : "Meeting");
+      let code = newRoomCode();
+      for (let i = 0; i < 3; i++) {
+        const r = await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, ?, ?, ?)").bind(code, title, kind, email, Date.now()).run();
+        if (r.meta.changes === 1) break;
+        code = newRoomCode();
+      }
+      return json({ code, title, kind }, 201);
+    }
+  }
+
+  if (parts[2] === "rooms" && parts[3] && ROOM_IN_PATH.test(parts[3])) {
+    const code = parts[3];
+    if (!ROOM_CODE_RE.test(code)) return err(404, "no_room");
+    const room = await getOrCreateCallaRoom(env, code);
+    if (!room) return err(404, "no_room");
+    if (parts[4] === "token" && method === "POST") {
+      const body = await readJson<{ name?: string }>(request);
+      const cap = await currentCap(env);
+      if (cap === "halt") return err(503, "usage_cap", "Meetings are paused for the rest of the month.");
+      const name = cleanName(body?.name, email.split("@")[0]);
+      const pid = `h${randomId(15)}`;
+      const token = await signToken(env.TOKEN_SECRET, { r: code, p: pid, n: name, role: "host", e: email, exp: Math.floor(Date.now() / 1000) + 12 * 3600 });
+      return json({ token, pid, name, title: room.title, code });
+    }
+    if (parts[4] === "tap" && method === "POST") {
+      const token = await signToken(env.TOKEN_SECRET, { r: code, p: `t${randomId(10)}`, n: "Minuet", role: "host", e: email, use: "tap", exp: Math.floor(Date.now() / 1000) + 8 * 3600 });
+      const wss = `${env.PUBLIC_URL.replace(/^http/, "ws")}/tap/${code}`;
+      return json({ url: wss, token, deepLink: `minuet://rondo?url=${encodeURIComponent(wss)}&token=${encodeURIComponent(token)}&title=${encodeURIComponent(room.title)}` });
+    }
+    if (parts.length === 4 && method === "PATCH") {
+      const body = await readJson<{ title?: string; archived?: boolean }>(request);
+      if (!body) return err(400, "bad_request");
+      if (body.title !== undefined) await env.DB.prepare("UPDATE rooms SET title = ? WHERE code = ?").bind(cleanName(body.title, room.title), code).run();
+      if (body.archived) await env.DB.prepare("UPDATE rooms SET archived = 1 WHERE code = ?").bind(code).run();
+      return json({ ok: true });
+    }
+  }
+
+  if (parts[2] === "recordings") return handleRecordings(request, env, parts);
+
+  if (parts[2] === "calla-code" && method === "GET") {
+    const uid = url.searchParams.get("uid") || "";
+    if (!uid || uid.length > 100) return err(400, "bad_request");
+    return json({ code: await callaRoomCode(uid) });
+  }
+
+  return err(404, "not_found");
+}
+
+// ---------- recordings ----------
+
+async function handleRecUpload(request: Request, env: Env, url: URL, recId: string, seq: number): Promise<Response> {
+  const tok = await verifyToken(env.TOKEN_SECRET, url.searchParams.get("t"));
+  if (!tok || tok.use !== "rec" || tok.rec !== recId) return err(401, "not_allowed");
+  if (!Number.isInteger(seq) || seq < 0 || seq > 100_000) return err(400, "bad_seq");
+  const rec = await env.DB.prepare("SELECT id, room_code, ended_at FROM recordings WHERE id = ?").bind(recId).first<{ id: string; room_code: string; ended_at: number | null }>();
+  if (!rec || rec.room_code !== tok.r) return err(404, "no_recording");
+  // Pieces still arriving up to 2 minutes after the host stops are kept (slow uploads, last piece).
+  if (rec.ended_at && Date.now() - rec.ended_at > 120_000) return err(410, "recording_ended");
+  const len = Number(request.headers.get("Content-Length") || "0");
+  if (!len || len > 3 * 1024 * 1024) return err(413, "too_large");
+  const maxBytes = num(env.REC_MAX_GB, 8) * 1e9;
+  const used = await env.DB.prepare("SELECT COALESCE(SUM(bytes), 0) AS b FROM recordings WHERE expires_at > ?").bind(Date.now()).first<{ b: number }>();
+  if ((used?.b ?? 0) + len > maxBytes) return err(507, "storage_full", "Recording storage is full. Older recordings are removed after 30 days.");
+  const mime = (request.headers.get("Content-Type") || "audio/webm").split(";")[0];
+  if (!/^audio\/(webm|ogg|mp4)$/.test(mime)) return err(415, "audio_only");
+  const body = await request.arrayBuffer();
+  if (body.byteLength > 3 * 1024 * 1024) return err(413, "too_large");
+  const key = `rec/${recId}/${tok.p}/${String(seq).padStart(6, "0")}`;
+  await env.REC.put(key, body, { httpMetadata: { contentType: mime } });
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO recording_tracks (rec_id, pid, name, parts, bytes, mime) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(rec_id, pid) DO UPDATE SET parts = parts + 1, bytes = bytes + excluded.bytes",
+    ).bind(recId, tok.p, tok.n, body.byteLength, mime),
+    env.DB.prepare("UPDATE recordings SET bytes = bytes + ? WHERE id = ?").bind(body.byteLength, recId),
+  ]);
+  return json({ ok: true });
+}
+
+async function handleRecordings(request: Request, env: Env, parts: string[]): Promise<Response> {
+  const method = request.method;
+  if (parts.length === 3 && method === "GET") {
+    const recs = await env.DB.prepare(
+      "SELECT id, room_code, title, started_by, started_at, ended_at, expires_at, bytes, transcript_key FROM recordings WHERE expires_at > ? ORDER BY started_at DESC LIMIT 100",
+    )
+      .bind(Date.now())
+      .all();
+    const tracks = await env.DB.prepare("SELECT rec_id, pid, name, parts, bytes, mime FROM recording_tracks WHERE rec_id IN (SELECT id FROM recordings WHERE expires_at > ?)")
+      .bind(Date.now())
+      .all();
+    return json({ recordings: recs.results, tracks: tracks.results });
+  }
+  const id = parts[3];
+  if (!id || !/^[a-z0-9-]{6,40}$/.test(id)) return err(404, "not_found");
+  const rec = await env.DB.prepare("SELECT id, title, transcript_key FROM recordings WHERE id = ?").bind(id).first<{ id: string; title: string; transcript_key: string | null }>();
+  if (!rec) return err(404, "not_found");
+
+  if (method === "DELETE" && parts.length === 4) {
+    await deleteRecording(env, id, rec.transcript_key);
+    return json({ ok: true });
+  }
+  if (method !== "GET") return err(405, "method_not_allowed");
+
+  const safe = (s: string) => s.replace(/[^A-Za-z0-9 ._-]/g, "").trim().slice(0, 60) || "rondo";
+  if (parts[4] === "transcript" && rec.transcript_key) {
+    const obj = await env.REC.get(rec.transcript_key);
+    if (!obj) return err(404, "not_found");
+    return new Response(obj.body, {
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": `attachment; filename="${safe(rec.title)}.txt"`, "Cache-Control": "no-store" },
+    });
+  }
+  const pid = parts[4];
+  if (!pid || !/^[a-z0-9]{4,20}$/.test(pid)) return err(404, "not_found");
+  const track = await env.DB.prepare("SELECT name, parts, mime FROM recording_tracks WHERE rec_id = ? AND pid = ?").bind(id, pid).first<{ name: string; parts: number; mime: string }>();
+  if (!track) return err(404, "not_found");
+  // MediaRecorder pieces are slices of one stream, so playing them back to back is the whole file.
+  const listed: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await env.REC.list({ prefix: `rec/${id}/${pid}/`, cursor });
+    listed.push(...page.objects.map((o) => o.key));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  listed.sort();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      for (const key of listed) {
+        const obj = await env.REC.get(key);
+        if (!obj) continue;
+        controller.enqueue(new Uint8Array(await obj.arrayBuffer()));
+      }
+      controller.close();
+    },
+  });
+  const ext = track.mime === "audio/mp4" ? "m4a" : track.mime === "audio/ogg" ? "ogg" : "webm";
+  return new Response(stream, {
+    headers: { "Content-Type": track.mime, "Content-Disposition": `attachment; filename="${safe(rec.title)} - ${safe(track.name)}.${ext}"`, "Cache-Control": "no-store" },
+  });
+}
+
+async function deleteRecording(env: Env, id: string, transcriptKey: string | null) {
+  let cursor: string | undefined;
+  do {
+    const page = await env.REC.list({ prefix: `rec/${id}/`, cursor });
+    if (page.objects.length) await env.REC.delete(page.objects.map((o) => o.key));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  if (transcriptKey) await env.REC.delete(transcriptKey);
+  await env.DB.batch([env.DB.prepare("DELETE FROM recording_tracks WHERE rec_id = ?").bind(id), env.DB.prepare("DELETE FROM recordings WHERE id = ?").bind(id)]);
+}
+
+async function expireRecordings(env: Env) {
+  const old = await env.DB.prepare("SELECT id, transcript_key FROM recordings WHERE expires_at < ? LIMIT 50").bind(Date.now()).all<{ id: string; transcript_key: string | null }>();
+  for (const r of old.results) await deleteRecording(env, r.id, r.transcript_key);
+}
+
+// ---------- sockets ----------
+
+async function handleSocket(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.headers.get("Upgrade") !== "websocket") return err(426, "websocket_only");
+  const [, kind, code, pid] = url.pathname.split("/");
+  if (!code || !ROOM_CODE_RE.test(code)) return err(404, "no_room");
+  const room = await getRoomOrCalla(env, code);
+  if (!room) return err(404, "no_room");
+
+  if (kind === "ws") {
+    const tok = await verifyToken(env.TOKEN_SECRET, url.searchParams.get("t"));
+    if (!tok || tok.use || tok.r !== code) return err(401, "bad_token");
+    return forwardSocket(env, request, code, room.title, { "X-Rondo-Kind": "person", "X-Rondo-Token-Payload": JSON.stringify(tok) });
+  }
+  if (kind === "adapter") {
+    const tok = await verifyToken(env.TOKEN_SECRET, url.searchParams.get("k"));
+    if (!tok || tok.use !== "adapter" || tok.r !== code || tok.p !== pid) return err(401, "bad_token");
+    return forwardSocket(env, request, code, room.title, { "X-Rondo-Kind": "adapter", "X-Rondo-Pid": tok.p });
+  }
+  if (kind === "tap") {
+    const tok = await verifyToken(env.TOKEN_SECRET, url.searchParams.get("t") || request.headers.get("Sec-WebSocket-Protocol")?.split(",").map((s) => s.trim()).find((s) => s.includes(".")));
+    if (!tok || tok.use !== "tap" || tok.role !== "host" || tok.r !== code) return err(401, "bad_token");
+    return forwardSocket(env, request, code, room.title, { "X-Rondo-Kind": "tap" });
+  }
+  return err(404, "not_found");
+}
+
+const SECURITY_HEADERS: Record<string, string> = {
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "same-origin",
+  "X-Frame-Options": "DENY",
+  "Permissions-Policy": "camera=(self), microphone=(self), display-capture=(self), geolocation=(), usb=()",
+};
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "connect-src 'self' wss: blob: data:",
+  "worker-src 'self' blob:",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
+
+function withSecurity(res: Response): Response {
+  if (res.status === 101) return res;
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+  if ((out.headers.get("Content-Type") || "").includes("text/html")) out.headers.set("Content-Security-Policy", CSP);
+  return out;
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname.startsWith("/api/")) return withSecurity(await handleApi(request, env, url));
+      if (url.pathname.startsWith("/pt/")) return withSecurity(await mediaProxy(request, env));
+      if (/^\/(ws|adapter|tap)\//.test(url.pathname)) return await handleSocket(request, env, url);
+      return withSecurity(await env.ASSETS.fetch(request));
+    } catch (e) {
+      console.error("rondo error", url.pathname, e instanceof Error ? e.message : String(e));
+      return withSecurity(err(500, "server_error", "Something went wrong. Try again."));
+    }
+  },
+
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(
+      (async () => {
+        await checkUsage(env);
+        await expireRecordings(env);
+      })(),
+    );
+  },
+} satisfies ExportedHandler<Env>;
