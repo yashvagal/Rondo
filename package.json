@@ -1,0 +1,35 @@
+{
+  "name": "rondo",
+  "version": "1.0.0",
+  "description": "Rondo: internal video meetings on Cloudflare Realtime",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "build": "npm run vendor && vite build",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
+    "test": "vitest run",
+    "deploy": "npm run build && wrangler deploy",
+    "dev": "vite",
+    "deploy:ci": "wrangler d1 migrations apply rondo --remote && wrangler deploy"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.21",
+    "lucide-react": "0.468.0",
+    "partytracks": "0.0.56",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261208.1",
+    "@types/react": "18.3.32",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "4.7.0",
+    "typescript": "5.9.3",
+    "vite": "5.4.21",
+    "vitest": "2.1.9",
+    "wrangler": "4.172.1"
+  },
+  "private": true,
+  "type": "module"
+}

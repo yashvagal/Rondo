@@ -1,0 +1,9 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+public/vendor/mediapipe/*.wasm
+public/vendor/mediapipe/*.js
+*.log
+public/vendor/
+package-lock.json

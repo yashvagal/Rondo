@@ -1,0 +1,40 @@
+{
+  // Rondo: internal video meetings on Cloudflare Realtime. Deployed by Cloudflare Workers Builds on push to main.
+  "name": "rondo",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [{ "pattern": "rondo.studiko.app", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/pt/*", "/ws/*", "/adapter/*", "/tap/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "rondo", "database_id": "6aebe3cb-2324-4f7c-b7c7-070dd2c638a9", "migrations_dir": "migrations" },
+    { "binding": "POSTIE_DB", "database_name": "postie", "database_id": "264e0d8c-b996-4b72-bb5a-435e14f35da3" }
+  ],
+  "r2_buckets": [{ "binding": "REC", "bucket_name": "rondo-recordings" }],
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "observability": { "enabled": true, "head_sampling_rate": 0.2 },
+  "vars": {
+    "PUBLIC_URL": "https://rondo.studiko.app",
+    "REALTIME_APP_ID": "800b8c1d0a294754730fd033155bac59",
+    "TURN_KEY_ID": "956f9b1424c4544b78da499d9024196d",
+    "CF_ACCOUNT_ID": "d622bb8a5c22083722c920754d2eef2c",
+    "ACCESS_TEAM_DOMAIN": "jolly-art-4695.cloudflareaccess.com",
+    "ACCESS_AUD": "8d5f2f98d75f840b480d740ce3770e59d2afb83f18ed3c9e7c5e797cdbf05432",
+    "HOST_EMAILS": "yashvagal@gmail.com,yash.vagal@gmail.com,yash@nightingalesolution.com,yash@curanostics.health",
+    "CAP_WARN_GB": "500",
+    "CAP_STOP_NEW_GB": "750",
+    "CAP_HALT_GB": "900",
+    "REC_MAX_GB": "8",
+    "REC_RETENTION_DAYS": "30",
+    "MAX_PEOPLE": "12"
+  }
+  // Secrets (never in this file): REALTIME_APP_SECRET, TURN_KEY_SECRET, TOKEN_SECRET, optional CF_ANALYTICS_TOKEN.
+}
