@@ -1,0 +1,104 @@
+import { Hand, MicOff, MoreVertical, Pin, PinOff } from "lucide-react";
+import type { PartyTracks } from "partytracks/client";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { BehaviorSubject, of } from "rxjs";
+import { avatarColor, initials } from "../api";
+import type { TrackMeta } from "../room/types";
+import { useSpeaking } from "./useAudioLevel";
+
+export type Rid = "h" | "m" | "l";
+
+export function usePulledVideo(pt: PartyTracks | null, meta: TrackMeta | undefined, rid: Rid, simulcast: boolean) {
+  const [track, setTrack] = useState<MediaStreamTrack | null>(null);
+  const rid$ = useMemo(() => new BehaviorSubject<string | undefined>(rid), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (rid$.value !== rid) rid$.next(rid);
+  }, [rid, rid$]);
+  const key = meta ? `${meta.sessionId}/${meta.trackName}` : "";
+  useEffect(() => {
+    if (!pt || !meta) {
+      setTrack(null);
+      return;
+    }
+    const sub = pt.pull(of({ sessionId: meta.sessionId, trackName: meta.trackName, location: "remote" as const }), simulcast ? { simulcast: { preferredRid$: rid$ } } : undefined).subscribe(setTrack);
+    return () => {
+      sub.unsubscribe();
+      setTrack(null);
+    };
+  }, [pt, key, simulcast]); // eslint-disable-line react-hooks/exhaustive-deps
+  return track;
+}
+
+export function VideoEl({ track, mirror, contain }: { track: MediaStreamTrack | null; mirror?: boolean; contain?: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.srcObject = track ? new MediaStream([track]) : null;
+    if (track) v.play().catch(() => undefined);
+  }, [track]);
+  return <video ref={ref} autoPlay playsInline muted className={`${mirror ? "mirror" : ""} ${contain ? "contain" : ""}`} />;
+}
+
+export function Avatar({ name, seed }: { name: string; seed: string }) {
+  return (
+    <div className="avatar" style={{ background: avatarColor(seed) }} aria-hidden="true">
+      {initials(name)}
+    </div>
+  );
+}
+
+export function Tile(props: {
+  name: string;
+  pid: string;
+  video: MediaStreamTrack | null;
+  showVideo: boolean;
+  audio: MediaStreamTrack | null;
+  micOn: boolean;
+  hand: boolean;
+  mirror?: boolean;
+  screen?: boolean;
+  pinned?: boolean;
+  onPin?: () => void;
+  menu?: ReactNode;
+  you?: boolean;
+}) {
+  const speaking = useSpeaking(props.audio, props.micOn && !props.screen);
+  const label = `${props.name}${props.you ? " (you)" : ""}${props.screen ? "'s screen" : ""}`;
+  return (
+    <div className={`tile ${speaking ? "speaking" : ""}`} aria-label={label}>
+      {props.showVideo && props.video ? (
+        <VideoEl track={props.video} mirror={props.mirror} contain={props.screen} />
+      ) : (
+        <div className="tile-avatar">
+          <Avatar name={props.name} seed={props.pid} />
+        </div>
+      )}
+      <div className="tile-badges">
+        {props.hand && (
+          <span className="badge badge-hand" title="Hand raised">
+            <Hand size={16} aria-label="Hand raised" />
+          </span>
+        )}
+        {!props.micOn && !props.screen && (
+          <span className="badge" title="Muted">
+            <MicOff size={15} aria-label="Muted" />
+          </span>
+        )}
+      </div>
+      {(props.onPin || props.menu) && (
+        <div className="tile-menu">
+          {props.onPin && (
+            <button className="icon-btn" style={{ background: "var(--overlay)", color: "var(--tile-text)" }} onClick={props.onPin} aria-label={props.pinned ? "Unpin" : "Pin to the stage"} title={props.pinned ? "Unpin" : "Pin"}>
+              {props.pinned ? <PinOff className="icon" /> : <Pin className="icon" />}
+            </button>
+          )}
+          {props.menu}
+        </div>
+      )}
+      <span className="tile-name">{label}</span>
+    </div>
+  );
+}
+
+export { MoreVertical };

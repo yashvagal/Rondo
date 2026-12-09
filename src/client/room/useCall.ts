@@ -1,0 +1,132 @@
+import { PartyTracks } from "partytracks/client";
+import { useEffect, useRef, useState } from "react";
+import { combineLatest, of, switchMap } from "rxjs";
+import type { Local } from "../media/local";
+import { SelfRecorder } from "../media/recorder";
+import { bytesReceived } from "../media/stats";
+import type { TrackMeta } from "./types";
+
+// Video goes up in three layers so each viewer pulls only the size it shows (small tiles take the
+// smallest one). Uploading is free on Realtime; what people pull is what counts toward the cap.
+const CAMERA_LAYERS: RTCRtpEncodingParameters[] = [
+  { rid: "h", maxBitrate: 850_000, maxFramerate: 24 },
+  { rid: "m", maxBitrate: 300_000, maxFramerate: 24, scaleResolutionDownBy: 2 },
+  { rid: "l", maxBitrate: 110_000, maxFramerate: 15, scaleResolutionDownBy: 4 },
+];
+
+export interface CallState {
+  partyTracks: PartyTracks | null;
+  connection: RTCPeerConnectionState | "idle";
+  error: string;
+}
+
+export function useCall(opts: {
+  mediaToken: string | null;
+  active: boolean;
+  local: Local;
+  send: (m: Record<string, unknown>) => void;
+  rec: { id: string; recToken: string } | null;
+  onNotice: (text: string) => void;
+}): CallState {
+  const { mediaToken, active, local, send, rec, onNotice } = opts;
+  const [partyTracks, setPartyTracks] = useState<PartyTracks | null>(null);
+  const [connection, setConnection] = useState<CallState["connection"]>("idle");
+  const [error, setError] = useState("");
+  const sendRef = useRef(send);
+  sendRef.current = send;
+
+  // One PartyTracks session per call, created once we're let in.
+  useEffect(() => {
+    if (!mediaToken || !active) return;
+    let cancelled = false;
+    let pt: PartyTracks | null = null;
+    const subs: { unsubscribe(): void }[] = [];
+    (async () => {
+      let iceServers: RTCIceServer[] | undefined;
+      try {
+        const res = await fetch("/pt/generate-ice-servers", { headers: { "X-Rondo-Token": mediaToken } });
+        if (res.status === 503) {
+          setError("Meetings are paused for the rest of the month (free video limit).");
+          return;
+        }
+        if (res.ok) iceServers = ((await res.json()) as { iceServers: RTCIceServer[] }).iceServers;
+      } catch {}
+      if (cancelled) return;
+      pt = new PartyTracks({ prefix: "/pt", headers: new Headers({ "X-Rondo-Token": mediaToken }), iceServers });
+      setPartyTracks(pt);
+      subs.push(pt.peerConnectionState$.subscribe((s) => setConnection(s)));
+
+      const mic$ = pt.push(local.mic.broadcastTrack$);
+      const cam$ = pt.push(local.camera.broadcastTrack$, { sendEncodings$: of(CAMERA_LAYERS) });
+      const screen$ = local.screen.video.isBroadcasting$.pipe(switchMap((on) => (on ? pt!.push(local.screen.video.broadcastTrack$) : of(null))));
+      const screenAudio$ = local.screen.audio.isBroadcasting$.pipe(switchMap((on) => (on ? pt!.push(local.screen.audio.broadcastTrack$) : of(null))));
+      subs.push(
+        combineLatest([mic$, cam$, screen$, screenAudio$, local.mic.isBroadcasting$, local.camera.isBroadcasting$]).subscribe(([mic, cam, screen, screenAudio, micOn, camOn]) => {
+          const tracks: Record<string, TrackMeta> = {};
+          const put = (k: string, m: { sessionId?: string; trackName?: string } | null) => {
+            if (m?.sessionId && m.trackName) tracks[k] = { sessionId: m.sessionId, trackName: m.trackName, location: "remote" };
+          };
+          put("mic", mic);
+          put("cam", cam);
+          put("screen", screen);
+          put("screenAudio", screenAudio);
+          sendRef.current({ t: "tracks", tracks, mic: micOn, cam: camOn });
+        }),
+      );
+
+      // Usage report every 30 seconds: bytes received since the last report.
+      let currentPc: RTCPeerConnection | null = null;
+      let lastPc: RTCPeerConnection | null = null;
+      let last = 0;
+      subs.push(pt.peerConnection$.subscribe((pc) => (currentPc = pc)));
+      const timer = window.setInterval(async () => {
+        const pc = currentPc;
+        if (!pc) return;
+        try {
+          const total = await bytesReceived(pc);
+          if (pc !== lastPc) {
+            lastPc = pc;
+            last = 0;
+          }
+          const delta = total - last;
+          last = total;
+          if (delta > 0) sendRef.current({ t: "stats", rx: delta });
+        } catch {}
+      }, 30_000);
+      subs.push({ unsubscribe: () => clearInterval(timer) });
+    })();
+    return () => {
+      cancelled = true;
+      for (const s of subs) s.unsubscribe();
+      setPartyTracks(null);
+      setConnection("idle");
+    };
+  }, [mediaToken, active, local]);
+
+  // Recording: record our own microphone while the host has recording on. A Web Audio bridge keeps
+  // one steady track for the recorder even when the mic is muted or switched.
+  useEffect(() => {
+    if (!rec || !active) return;
+    const ctx = new AudioContext();
+    const dest = ctx.createMediaStreamDestination();
+    let source: MediaStreamAudioSourceNode | null = null;
+    const sub = local.mic.broadcastTrack$.subscribe((track) => {
+      source?.disconnect();
+      try {
+        source = ctx.createMediaStreamSource(new MediaStream([track]));
+        source.connect(dest);
+      } catch {
+        source = null;
+      }
+    });
+    const recorder = new SelfRecorder(rec.id, rec.recToken, onNotice);
+    recorder.start(dest.stream.getAudioTracks()[0]);
+    return () => {
+      recorder.stop();
+      sub.unsubscribe();
+      setTimeout(() => ctx.close().catch(() => undefined), 1500);
+    };
+  }, [rec, active, local, onNotice]);
+
+  return { partyTracks, connection, error };
+}

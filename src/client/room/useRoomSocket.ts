@@ -1,0 +1,208 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { type Seat, saveSeat } from "../api";
+import type { CaptionLine, ChatMsg, LobbyPerson, PersonView, Phase, RoomView } from "./types";
+
+export interface Reaction {
+  id: number;
+  pid: string;
+  name: string;
+  emoji: string;
+  x: number;
+}
+
+export interface RoomSocket {
+  phase: Phase;
+  reason: string;
+  you: { pid: string; name: string; role: string; admitted: boolean } | null;
+  room: RoomView | null;
+  people: PersonView[];
+  lobby: LobbyPerson[];
+  lobbyInfo: { hostHere: boolean; title?: string } | null;
+  chat: ChatMsg[];
+  unread: number;
+  markRead: () => void;
+  captions: CaptionLine[];
+  reactions: Reaction[];
+  notices: { id: number; text: string }[];
+  dismissNotice: (id: number) => void;
+  rec: { id: string; recToken: string } | null;
+  mediaToken: string | null;
+  mutedBy: { by: string; at: number } | null;
+  send: (msg: Record<string, unknown>) => void;
+  reactionCount: number;
+}
+
+let nextId = 1;
+
+export function useRoomSocket(seat: Seat): RoomSocket {
+  const [phase, setPhase] = useState<Phase>("connecting");
+  const [reason, setReason] = useState("");
+  const [you, setYou] = useState<RoomSocket["you"]>(null);
+  const [room, setRoom] = useState<RoomView | null>(null);
+  const [people, setPeople] = useState<PersonView[]>([]);
+  const [lobby, setLobby] = useState<LobbyPerson[]>([]);
+  const [lobbyInfo, setLobbyInfo] = useState<RoomSocket["lobbyInfo"]>(null);
+  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [captions, setCaptions] = useState<CaptionLine[]>([]);
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const [reactionCount, setReactionCount] = useState(0);
+  const [notices, setNotices] = useState<{ id: number; text: string }[]>([]);
+  const [rec, setRec] = useState<RoomSocket["rec"]>(null);
+  const [mediaToken, setMediaToken] = useState<string | null>(seat.host ? seat.token : (seat.memberToken ?? null));
+  const [mutedBy, setMutedBy] = useState<RoomSocket["mutedBy"]>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const seatRef = useRef(seat);
+  const doneRef = useRef(false);
+
+  const notice = useCallback((text: string) => {
+    const id = nextId++;
+    setNotices((n) => [...n.slice(-3), { id, text }]);
+    setTimeout(() => setNotices((n) => n.filter((x) => x.id !== id)), 7000);
+  }, []);
+
+  useEffect(() => {
+    doneRef.current = false;
+    let attempt = 0;
+    let timer = 0;
+    let ping = 0;
+
+    const connect = () => {
+      const s = seatRef.current;
+      const token = s.memberToken || s.token;
+      const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/ws/${s.code}?t=${encodeURIComponent(token)}`);
+      wsRef.current = ws;
+      ws.onopen = () => {
+        attempt = 0;
+        ping = window.setInterval(() => ws.readyState === 1 && ws.send(JSON.stringify({ t: "ping" })), 25_000);
+      };
+      ws.onmessage = (ev) => {
+        let m: Record<string, any>;
+        try {
+          m = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        switch (m.t) {
+          case "welcome":
+            setYou(m.you);
+            if (m.memberToken) {
+              seatRef.current = { ...seatRef.current, memberToken: m.memberToken };
+              saveSeat(seatRef.current);
+              setMediaToken(m.memberToken);
+            }
+            if (m.chat) setChat(m.chat);
+            setPhase(m.you.admitted ? "in" : "lobby");
+            break;
+          case "lobby":
+            setLobbyInfo({ hostHere: m.hostHere, title: m.title });
+            setPhase("lobby");
+            break;
+          case "state":
+            setRoom(m.room);
+            setPeople(m.people);
+            setLobby(m.lobby ?? []);
+            setPhase("in");
+            break;
+          case "knock":
+            notice(`${m.name} is waiting to join.`);
+            break;
+          case "chat":
+            setChat((c) => [...c.slice(-199), m.msg]);
+            setUnread((u) => u + 1);
+            break;
+          case "react": {
+            const r: Reaction = { id: nextId++, pid: m.pid, name: m.name, emoji: m.emoji, x: 8 + Math.random() * 74 };
+            setReactions((rs) => [...rs.slice(-20), r]);
+            setReactionCount((c) => c + 1);
+            setTimeout(() => setReactions((rs) => rs.filter((x) => x.id !== r.id)), 3400);
+            break;
+          }
+          case "caption": {
+            const line: CaptionLine = { pid: m.pid, name: m.name, text: m.text, final: m.final, at: Date.now() };
+            setCaptions((cs) => {
+              const rest = cs.filter((c) => !(c.pid === line.pid && !c.final)).filter((c) => Date.now() - c.at < 8000);
+              return [...rest.slice(-3), line];
+            });
+            break;
+          }
+          case "rec":
+            setRec({ id: m.id, recToken: m.recToken });
+            break;
+          case "recStop":
+            setRec(null);
+            break;
+          case "muted":
+            setMutedBy({ by: m.by, at: Date.now() });
+            break;
+          case "notice":
+            notice(m.text);
+            break;
+          case "rejected":
+            doneRef.current = true;
+            setReason(m.reason);
+            setPhase("rejected");
+            break;
+          case "denied":
+            doneRef.current = true;
+            setPhase("denied");
+            break;
+          case "removed":
+            doneRef.current = true;
+            setPhase("removed");
+            break;
+          case "ended":
+            doneRef.current = true;
+            setReason(m.reason || "host");
+            setPhase("ended");
+            break;
+        }
+      };
+      ws.onclose = (ev) => {
+        clearInterval(ping);
+        if (doneRef.current || ev.code === 4000) return;
+        if (ev.code >= 4001 && ev.code <= 4005) {
+          doneRef.current = true;
+          return;
+        }
+        setPhase((p) => (p === "in" || p === "lobby" ? p : "connecting"));
+        attempt++;
+        timer = window.setTimeout(connect, Math.min(10_000, 500 * 2 ** Math.min(attempt, 5)));
+      };
+    };
+    connect();
+    return () => {
+      doneRef.current = true;
+      clearTimeout(timer);
+      clearInterval(ping);
+      wsRef.current?.close(1000, "leave");
+    };
+  }, [notice]);
+
+  const send = useCallback((msg: Record<string, unknown>) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  }, []);
+
+  return {
+    phase,
+    reason,
+    you,
+    room,
+    people,
+    lobby,
+    lobbyInfo,
+    chat,
+    unread,
+    markRead: useCallback(() => setUnread(0), []),
+    captions,
+    reactions,
+    notices,
+    dismissNotice: useCallback((id: number) => setNotices((n) => n.filter((x) => x.id !== id)), []),
+    rec,
+    mediaToken,
+    mutedBy,
+    send,
+    reactionCount,
+  };
+}
