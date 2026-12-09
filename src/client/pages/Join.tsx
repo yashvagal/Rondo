@@ -191,10 +191,10 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
       <main className="join-main">
         <Preview />
         <div className="join-card">
-          <p className="small muted" style={{ margin: 0 }}>
-            {asHost ? "You're the host" : "You're invited to"}
+          <h1>{asHost ? "Ready when you are" : title || "Rondo meeting"}</h1>
+          <p className="muted" style={{ margin: 0 }}>
+            {asHost ? "You're the host. Guests wait in the lobby until you let them in." : "You're invited. Add your name and the host lets you in."}
           </p>
-          <h1>{asHost ? "Ready when you are" : title || "a Rondo meeting"}</h1>
           <form onSubmit={submit}>
             <div className="field">
               <label htmlFor="name">Your name</label>
@@ -215,7 +215,7 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
             </button>
             {!asHost && (
               <p className="small muted" style={{ margin: 0 }}>
-                No account needed. The host lets you in. Hosting this meeting?{" "}
+                No account needed. Hosting this meeting?{" "}
                 <a href={`/h/${code}`}>Sign in as host</a>
               </p>
             )}

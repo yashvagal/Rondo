@@ -1,20 +1,20 @@
-/* Rondo design tokens. One accent (brass) on warm neutrals; the ring is the motif (a rondo keeps
+/* Rondo design tokens. One accent (brass) on cool plum-gray neutrals that match the dark theme; the ring is the motif (a rondo keeps
    coming back around): the logo, the speaking ring, the lobby pulse and the reaction burst. */
 :root {
-  --bg: #f6f2ea;
-  --surface: #fffdf8;
-  --surface-2: #efe9de;
-  --border: #ddd4c5;
-  --border-strong: #8f8576;
+  --bg: #efeef3;
+  --surface: #ffffff;
+  --surface-2: #e4e2ea;
+  --border: #d3d0dc;
+  --border-strong: #7d778b;
   --text: #1d1924;
-  --muted: #5f5868;
+  --muted: #56516a;
   --accent: #e6ad45;
   --on-accent: #1d1924;
   --accent-ink: #8a560a;
   --danger: #b3261e;
   --on-danger: #ffffff;
-  --success: #2f7d4f;
-  --stage: #ece6db;
+  --success: #24683f;
+  --stage: #e6e4ec;
   --tile: #1f1b27;
   --tile-text: #f3ede4;
   --overlay: rgba(22, 19, 28, 0.62);
@@ -124,9 +124,11 @@ a { color: var(--accent-ink); }
 .home-hero { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; align-items: stretch; margin-bottom: 28px; }
 .hero-card { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 28px; box-shadow: var(--shadow); position: relative; overflow: hidden; }
 .hero-card h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.05; letter-spacing: -0.03em; margin: 0 0 12px; }
-.hero-card p { margin: 0 0 22px; color: var(--muted); max-width: 46ch; }
+.hero-card p { margin: 0 0 22px; color: var(--muted); max-width: min(46ch, calc(100% - 150px)); }
+.hero-card > :not(.hero-rings) { position: relative; z-index: 1; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.hero-rings { position: absolute; right: -60px; bottom: -60px; width: 240px; height: 240px; pointer-events: none; opacity: 0.9; }
+.hero-rings { position: absolute; right: -70px; bottom: -70px; width: 240px; height: 240px; pointer-events: none; opacity: 0.9; }
+@media (max-width: 560px) { .hero-card p { max-width: none; } .hero-rings { right: -56px; top: -56px; bottom: auto; width: 150px; height: 150px; opacity: 0.45; } }
 .side-card { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 22px; display: grid; gap: 14px; align-content: start; }
 .side-card h2, .section-head h2 { font-size: 15px; margin: 0; letter-spacing: 0; }
 .meter { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; position: relative; }

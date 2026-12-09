@@ -65,6 +65,8 @@ function roomStub(env: Env, code: string) {
 
 async function forwardSocket(env: Env, request: Request, code: string, title: string, headers: Record<string, string>) {
   const h = new Headers(request.headers);
+  // The room trusts X-Rondo-* as set by this Worker, so drop any a client sent.
+  for (const k of [...h.keys()]) if (k.toLowerCase().startsWith("x-rondo-")) h.delete(k);
   h.set("X-Rondo-Room", code);
   h.set("X-Rondo-Title", title.slice(0, 120));
   for (const [k, v] of Object.entries(headers)) h.set(k, v);
@@ -319,12 +321,12 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
+  "script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
-  "connect-src 'self' wss: blob: data:",
+  "connect-src 'self' wss: blob: data: https://cloudflareinsights.com",
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'none'",
