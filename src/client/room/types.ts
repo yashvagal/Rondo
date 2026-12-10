@@ -30,12 +30,21 @@ export interface LobbyPerson {
   since: number;
 }
 
+export interface ChatFile {
+  id: string;
+  name: string;
+  mime: string;
+  bytes: number;
+  url: string;
+}
+
 export interface ChatMsg {
   id: string;
   pid: string;
   name: string;
   text: string;
   at: number;
+  file?: ChatFile;
 }
 
 export interface CaptionLine {
