@@ -22,8 +22,11 @@ import {
   X,
   Circle,
   DoorOpen,
+  Download,
+  FileText,
+  Paperclip,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type Seat, api, clearSeat, roomLink } from "../api";
 import { unlockAudio, useRemoteAudio } from "../components/AudioOut";
 import { BrandMark } from "../components/Brand";
@@ -32,8 +35,8 @@ import { blurSupported } from "../media/blur";
 import type { Local } from "../media/local";
 import { useCall } from "../room/useCall";
 import { type RoomSocket, useRoomSocket } from "../room/useRoomSocket";
-import type { PersonView } from "../room/types";
-import { DeviceSelect, EffectToggles, useObs } from "./Join";
+import type { ChatFile, PersonView } from "../room/types";
+import { DeviceSelect, EffectToggles, SpeakerSelect, useObs } from "./Join";
 import type { PartyTracks } from "partytracks/client";
 
 const REACTIONS = ["👏", "😂", "❤️", "👍", "🎉", "😮", "🤔", "🙌"];
@@ -153,9 +156,73 @@ function SelfTile(props: { local: Local; name: string; pid: string; hand: boolea
   );
 }
 
-function ChatPanel({ rs, selfPid, onClose }: { rs: RoomSocket; selfPid: string; onClose: () => void }) {
+const MAX_FILE = 25 * 1024 * 1024;
+const ACCEPT =
+  "image/png,image/jpeg,image/gif,image/webp,.heic,video/mp4,video/webm,video/quicktime,.m4v,audio/*,.pdf,.txt,.csv,.md,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.key,.pages,.numbers,.zip";
+const INLINE_IMG = /^image\/(png|jpeg|gif|webp)$/;
+const INLINE_VIDEO = /^video\/(mp4|webm)$/;
+const INLINE_AUDIO = /^audio\/(mpeg|mp4|wav|ogg)$/;
+const size = (b: number) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+
+function uploadFile(code: string, token: string, file: File, onProgress: (pct: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/files/${code}?t=${encodeURIComponent(token)}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name || "pasted-image.png"));
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let msg = "Couldn't send that file.";
+      try {
+        msg = (JSON.parse(xhr.responseText) as { message?: string }).message || msg;
+      } catch {}
+      reject(new Error(msg));
+    };
+    xhr.onerror = () => reject(new Error("Couldn't send that file. Check your connection."));
+    xhr.send(file);
+  });
+}
+
+function Attachment({ file }: { file: ChatFile }) {
+  if (INLINE_IMG.test(file.mime)) {
+    return (
+      <a className="att att-media" href={file.url} target="_blank" rel="noopener noreferrer" title={`Open ${file.name}`}>
+        <img src={file.url} alt={file.name} loading="lazy" />
+      </a>
+    );
+  }
+  if (INLINE_VIDEO.test(file.mime)) {
+    return (
+      <div className="att att-media">
+        <video src={file.url} controls preload="metadata" aria-label={file.name} />
+      </div>
+    );
+  }
+  return (
+    <div className="att att-file">
+      <FileText size={20} aria-hidden="true" />
+      <div className="att-meta">
+        <div className="att-name" title={file.name}>
+          {file.name}
+        </div>
+        <div className="small muted">{size(file.bytes)}</div>
+        {INLINE_AUDIO.test(file.mime) && <audio src={file.url} controls preload="none" aria-label={file.name} />}
+      </div>
+      <a className="icon-btn" href={file.url} download={file.name} aria-label={`Download ${file.name}`} title="Download">
+        <Download className="icon" />
+      </a>
+    </div>
+  );
+}
+
+function ChatPanel({ rs, selfPid, code, token, onClose }: { rs: RoomSocket; selfPid: string; code: string; token: string | null; onClose: () => void }) {
   const [text, setText] = useState("");
+  const [sending, setSending] = useState<{ name: string; pct: number } | null>(null);
+  const [fileError, setFileError] = useState("");
+  const [dragging, setDragging] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   useEffect(() => {
     rs.markRead();
     end.current?.scrollIntoView({ block: "end" });
@@ -166,8 +233,48 @@ function ChatPanel({ rs, selfPid, onClose }: { rs: RoomSocket; selfPid: string; 
     rs.send({ t: "chat", text });
     setText("");
   };
+  const sendFiles = async (files: File[]) => {
+    if (!token || !files.length) return;
+    setFileError("");
+    for (const f of files.slice(0, 5)) {
+      if (f.size > MAX_FILE) {
+        setFileError(`${f.name} is over 25 MB.`);
+        continue;
+      }
+      setSending({ name: f.name || "Picture", pct: 0 });
+      try {
+        await uploadFile(code, token, f, (pct) => setSending({ name: f.name || "Picture", pct }));
+      } catch (e) {
+        setFileError(e instanceof Error ? e.message : "Couldn't send that file.");
+      }
+    }
+    setSending(null);
+  };
+  const onPaste = (e: ClipboardEvent) => {
+    const files = [...e.clipboardData.files];
+    if (files.length) {
+      e.preventDefault();
+      sendFiles(files);
+    }
+  };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    sendFiles([...e.dataTransfer.files]);
+  };
   return (
-    <aside className="panel" aria-label="Chat">
+    <aside
+      className={`panel ${dragging ? "dropping" : ""}`}
+      aria-label="Chat"
+      onDragOver={(e) => {
+        if (token && e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setDragging(true);
+        }
+      }}
+      onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
+      onDrop={onDrop}
+    >
       <div className="panel-head">
         <h2>Chat</h2>
         <button className="icon-btn" onClick={onClose} aria-label="Close chat">
@@ -175,26 +282,60 @@ function ChatPanel({ rs, selfPid, onClose }: { rs: RoomSocket; selfPid: string; 
         </button>
       </div>
       <div className="panel-body" aria-live="polite">
-        {rs.chat.length === 0 && <p className="small muted">Messages are seen by everyone in the call and disappear when it ends.</p>}
+        {rs.chat.length === 0 && <p className="small muted">Messages and files are seen by everyone in the call. Messages disappear when it ends; the host keeps shared files for 30 days.</p>}
         {rs.chat.map((m) => (
           <div key={m.id} className={`msg ${m.pid === selfPid ? "mine" : ""}`}>
             <div className="msg-who">
               {m.pid === selfPid ? "You" : m.name} · {new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
             </div>
-            <div className="msg-text">{m.text}</div>
+            {m.file ? <Attachment file={m.file} /> : <div className="msg-text">{m.text}</div>}
           </div>
         ))}
         <div ref={end} />
       </div>
-      <form className="panel-foot chat-form" onSubmit={submit}>
-        <label htmlFor="chat-input" className="sr-only">
-          Message
-        </label>
-        <input id="chat-input" className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Send a message" maxLength={2000} autoComplete="off" />
-        <button className="btn btn-primary btn-sm" type="submit" aria-label="Send" disabled={!text.trim()}>
-          <Send size={16} />
-        </button>
-      </form>
+      <div className="panel-foot chat-foot">
+        {sending && (
+          <div className="upload" role="status">
+            <span className="att-name">Sending {sending.name}</span>
+            <span className="small muted">{sending.pct}%</span>
+            <span className="upload-bar">
+              <span style={{ width: `${sending.pct}%` }} />
+            </span>
+          </div>
+        )}
+        {fileError && (
+          <div className="upload upload-error" role="alert">
+            <span className="grow">{fileError}</span>
+            <button className="icon-btn" onClick={() => setFileError("")} aria-label="Dismiss">
+              <X className="icon" />
+            </button>
+          </div>
+        )}
+        <form className="chat-form" onSubmit={submit}>
+          <input
+            ref={picker}
+            type="file"
+            accept={ACCEPT}
+            multiple
+            hidden
+            onChange={(e) => {
+              sendFiles([...(e.target.files ?? [])]);
+              e.target.value = "";
+            }}
+          />
+          <button type="button" className="icon-btn attach" onClick={() => picker.current?.click()} disabled={!token || !!sending} aria-label="Share a file or picture" title="Share a file or picture">
+            <Paperclip className="icon" />
+          </button>
+          <label htmlFor="chat-input" className="sr-only">
+            Message
+          </label>
+          <input id="chat-input" className="input" value={text} onChange={(e) => setText(e.target.value)} onPaste={onPaste} placeholder="Send a message" maxLength={2000} autoComplete="off" />
+          <button className="btn btn-primary btn-sm" type="submit" aria-label="Send" disabled={!text.trim()}>
+            <Send size={16} />
+          </button>
+        </form>
+      </div>
+      {dragging && <div className="drop-hint">Drop to share with everyone in the call</div>}
     </aside>
   );
 }
@@ -311,8 +452,11 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <div className="panel-body">
+        <div className="group-label">Devices</div>
         <DeviceSelect kind="mic" />
         <DeviceSelect kind="camera" />
+        <SpeakerSelect />
+        <div className="group-label">Effects</div>
         <EffectToggles />
       </div>
       <div />
@@ -332,40 +476,58 @@ function CaptionsDialog({ code, on, send, onClose }: { code: string; on: boolean
       })
       .catch(() => setLink(""));
   }, [code]);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
   return (
-    <div className="menu" role="dialog" aria-label="Live captions" style={{ width: 340, padding: 16, gap: 10 }}>
-      <strong>Live captions with Minuet</strong>
-      <p className="small muted" style={{ margin: 0 }}>
-        Minuet on your computer listens to each person's own audio, so every line has the right name. Nobody else needs anything installed. Captions show for everyone and the transcript is saved with your recordings.
+    <div className="popover" role="dialog" aria-labelledby="cap-title">
+      <div className="popover-head">
+        <strong id="cap-title">
+          <Captions size={18} aria-hidden="true" /> Live captions with Minuet
+        </strong>
+        <button className="icon-btn" onClick={onClose} aria-label="Close live captions">
+          <X className="icon" />
+        </button>
+      </div>
+      <p className="small muted">
+        Minuet on your computer listens to each person's own audio, so every line has the right name. Nobody else installs anything. Captions show for everyone and the transcript is saved with your recordings.
       </p>
-      {link ? (
-        <a className="btn btn-primary" href={link} onClick={() => send({ t: "transcript", on: true })}>
-          <Captions size={18} /> Open in Minuet
-        </a>
-      ) : (
-        <span className="small muted">{link === "" ? "Couldn't make a Minuet link." : "Preparing..."}</span>
-      )}
-      {tap && (
-        <button
-          className="btn btn-sm"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(JSON.stringify(tap));
-              setCopied(true);
-            } catch {}
-          }}
-        >
-          {copied ? "Copied connection details" : "Copy connection details for Minuet"}
-        </button>
-      )}
-      {on && (
-        <button className="btn btn-sm btn-ghost" onClick={() => (send({ t: "transcript", on: false }), onClose())}>
-          Turn captions off
-        </button>
-      )}
-      <button className="btn btn-sm btn-ghost" onClick={onClose}>
-        Close
-      </button>
+      <p className="small popover-note">Minuet's Rondo connection is still being built, so captions won't start yet.</p>
+      <div className="popover-actions">
+        {link ? (
+          <a className="btn btn-primary" href={link} onClick={() => send({ t: "transcript", on: true })}>
+            <Captions size={18} /> Open in Minuet
+          </a>
+        ) : (
+          <span className="small muted">{link === "" ? "Couldn't make a Minuet link." : "Preparing..."}</span>
+        )}
+        {tap && (
+          <button
+            className="btn"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(JSON.stringify(tap));
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1800);
+              } catch {}
+            }}
+          >
+            {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copied" : "Copy connection details"}
+          </button>
+        )}
+        <div className="popover-row">
+          {on && (
+            <button className="btn btn-sm btn-outline-danger" onClick={() => (send({ t: "transcript", on: false }), onClose())}>
+              Turn captions off
+            </button>
+          )}
+          <button className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -655,7 +817,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             </div>
           )}
         </div>
-        {panel === "chat" && <ChatPanel rs={rs} selfPid={rs.you?.pid ?? ""} onClose={() => setPanel(null)} />}
+        {panel === "chat" && <ChatPanel rs={rs} selfPid={rs.you?.pid ?? ""} code={room?.code ?? seat.code} token={rs.mediaToken} onClose={() => setPanel(null)} />}
         {panel === "people" && <PeoplePanel rs={rs} isHost={isHost} onClose={() => setPanel(null)} />}
         {panel === "settings" && <SettingsPanel onClose={() => setPanel(null)} />}
       </div>
