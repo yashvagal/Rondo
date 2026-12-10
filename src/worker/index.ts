@@ -6,6 +6,7 @@ import { type CalEvent, calendarRoomCode, cleanFeedUrl, joinLabel, openUrl, seal
 import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
 import { type Env, num } from "./env";
 import { type FileRow, checkUpload, deleteFile, expireFiles, fileLinkOk, saveFile, serveFile, signFileLink, storageCap, storageUsed } from "./files";
+import { cleanGiphyKey, forgetGiphyKey, loadGiphyKey, saveGiphyKey } from "./gifs";
 import { authUrl, cleanClient, exchangeCode, googleEvents, loadClient, makeState, parseLink, readState, redirectUri, revoke, saveClient, sealLink } from "./google";
 import { isAdmin, isPrivateOwner, ownersFor, parseHosts } from "./hosts";
 import { mediaProxy } from "./proxy";
@@ -162,6 +163,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       callaLinked: (calla?.n ?? 0) > 0 || !!hookSeen,
       cairnLog: !!(env.CAIRN_API_KEY && env.CAIRN_MEETINGS_DB),
       googleReady: !!(await loadClient(env)),
+      gifsReady: !!(await loadGiphyKey(env)),
       usage: { state: usage.state, usedGb: +(usage.usedBytes / 1e9).toFixed(1), thresholds: usage.thresholds, exact: usage.actualBytes !== null },
     });
   }
@@ -187,6 +189,26 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     // Only admins see the webhook secret; they paste it into Calla themselves.
     if (!admin) return err(403, "admins_only", "Ask Yash to connect Calla.");
     return json({ url: `${env.PUBLIC_URL}/api/calla/hook`, secret: await callaHookSecret(env), events: ["Booking created", "Booking rescheduled", "Booking cancelled", "Booking requested", "Booking rejected"] });
+  }
+
+  if (parts[2] === "gifs" && parts.length === 3) {
+    // GIF search key (GIPHY). Admins only; the key itself is never sent back here.
+    if (!admin) return err(403, "admins_only", "Ask Yash to set up GIF search.");
+    if (method === "GET") return json({ configured: !!(await loadGiphyKey(env)) });
+    if (method === "PUT") {
+      const body = await readJson<{ key?: string }>(request, 1024);
+      const key = cleanGiphyKey(body?.key);
+      if (!key) return err(400, "bad_key", "That doesn't look like a GIPHY API key. It's a long string of letters and numbers.");
+      await saveGiphyKey(env, key);
+      forgetGiphyKey();
+      return json({ ok: true });
+    }
+    if (method === "DELETE") {
+      await saveGiphyKey(env, null);
+      forgetGiphyKey();
+      return json({ ok: true });
+    }
+    return err(405, "method_not_allowed");
   }
 
   if (parts[2] === "calendar") return handleCalendar(request, env, parts, email, owners);
@@ -678,9 +700,9 @@ const CSP = [
   "script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://*.giphy.com",
   "media-src 'self' blob:",
-  "connect-src 'self' wss: blob: data: https://cloudflareinsights.com",
+  "connect-src 'self' wss: blob: data: https://cloudflareinsights.com https://api.giphy.com",
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'none'",
