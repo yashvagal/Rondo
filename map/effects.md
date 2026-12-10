@@ -11,5 +11,8 @@
 | D1 `rondo`, R2 `rondo-recordings` | same account | lifecycle rule `rondo-retention-35d` |
 | Postie D1 | `ops_reports` rows from host `rondo` | read by the status hub and Housekeeping tasks |
 | Calla (yashvagal/calla) | Rondo video location builds `/r/c-...` links | must match `callaRoomCode` |
+| Calla webhook | Yash's Calla account posts bookings to `/api/calla/hook` | set up from the "Connect Calla" card |
+| Cairn "Rondo meetings" | database e0bdf1d1-8c3e-48c0-9e2c-c3b177aae9ff, Studiko workspace | written with CAIRN_API_KEY |
+| Access policy "Rondo hosts - Yash" | also includes the domain nightingalesolution.com (Dec 9); guest app also bypasses /api/calla/* | |
 | Minuet (yashvagal/minuet) | tap client | plan in the Cairn Issues inbox |
 | Studiko site Work page | links rondo.studiko.app | product: added at handoff |
