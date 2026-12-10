@@ -57,6 +57,23 @@ interface Booking {
   joinUrl: string | null;
 }
 
+interface CalItem {
+  owner: string;
+  id: string;
+  title: string;
+  startAt: number;
+  endAt: number;
+  location: string;
+  joinUrl: string | null;
+}
+interface Feed {
+  owner: string;
+  host: string;
+  lastOkAt: number | null;
+  error: string | null;
+}
+type Upcoming = { kind: "calla"; b: Booking; at: number } | { kind: "cal"; e: CalItem; at: number };
+
 const slot = (start: number, end: number) => {
   const s = new Date(start);
   const now = new Date();
@@ -122,16 +139,89 @@ function ConnectCalla() {
   );
 }
 
+function ConnectCalendar({ onDone }: { onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      await api("/api/host/calendar", { method: "PUT", json: { url } });
+      setUrl("");
+      onDone();
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : "Couldn't connect that calendar.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open) {
+    return (
+      <div className="empty" style={{ display: "grid", gap: 10, justifyItems: "center" }}>
+        <span>Show your real calendar here, with a Rondo room one tap away for every meeting.</span>
+        <button className="btn btn-sm" onClick={() => setOpen(true)}>
+          <CalendarDays size={16} /> Connect your calendar
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form className="banner" style={{ display: "grid", gap: 10 }} onSubmit={save}>
+      <strong>Connect your calendar</strong>
+      <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
+        <li>
+          Google Calendar: open calendar.google.com in a browser (on a phone, switch to the desktop site), then Settings, pick your calendar under Settings for my calendars, then Integrate calendar.
+          Copy <em>Secret address in iCal format</em>.
+        </li>
+        <li>Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link.</li>
+        <li>Paste it below. It works like a password: Rondo stores it encrypted and only shows which service it's from.</li>
+      </ol>
+      <label className="sr-only" htmlFor="feed-url">
+        Calendar address
+      </label>
+      <div className="home-form">
+        <input
+          id="feed-url"
+          className="input"
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="https://calendar.google.com/calendar/ical/..."
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        <button className="btn btn-primary" type="submit" disabled={busy || !url.trim()}>
+          {busy ? "Checking..." : "Connect"}
+        </button>
+      </div>
+      {err && (
+        <span className="small" role="alert">
+          {err}
+        </span>
+      )}
+    </form>
+  );
+}
+
 const mb = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(0.1, b / 1e6).toFixed(1)} MB`);
 
-function CopyLink({ code }: { code: string }) {
+function CopyLink({ code }: { code: string | (() => Promise<string>) }) {
   const [done, setDone] = useState(false);
   return (
     <button
       className="btn btn-sm"
       onClick={async () => {
         try {
-          await navigator.clipboard.writeText(roomLink(code));
+          if (typeof code === "string") await navigator.clipboard.writeText(roomLink(code));
+          else if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+            // Safari only allows a clipboard write inside the tap, so the link is handed over as a promise.
+            const text = code().then((c) => new Blob([roomLink(c)], { type: "text/plain" }));
+            await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+          } else await navigator.clipboard.writeText(roomLink(await code()));
           setDone(true);
           setTimeout(() => setDone(false), 1800);
         } catch {}
@@ -149,6 +239,8 @@ export function Home() {
   const [rooms, setRooms] = useState<RoomRow[] | null>(null);
   const [recs, setRecs] = useState<{ recordings: RecRow[]; tracks: RecTrack[] } | null>(null);
   const [bookings, setBookings] = useState<Booking[] | null>(null);
+  const [calItems, setCalItems] = useState<CalItem[] | null>(null);
+  const [feeds, setFeeds] = useState<Feed[] | null>(null);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -168,7 +260,25 @@ export function Home() {
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't load your meetings.");
     }
+    // The calendar can be slow (it is fetched from Google or Outlook), so it loads on its own.
+    try {
+      const f = await api<{ feeds: Feed[] }>("/api/host/calendar");
+      setFeeds(f.feeds);
+      if (f.feeds.length) setCalItems((await api<{ events: CalItem[] }>("/api/host/calendar/upcoming")).events);
+      else setCalItems([]);
+    } catch {
+      setCalItems([]);
+    }
   }, []);
+
+  const calendarRoom = async (e: CalItem) => {
+    const r = await api<{ code: string }>("/api/host/calendar/room", { method: "POST", json: { owner: e.owner, id: e.id, title: e.title } });
+    return r.code;
+  };
+  const disconnectCalendar = async () => {
+    await api("/api/host/calendar", { method: "DELETE" }).catch(() => undefined);
+    load();
+  };
 
   useEffect(() => {
     load();
@@ -287,37 +397,82 @@ export function Home() {
       </section>
 
       <div className="section-head">
-        <h2>Coming up from Calla</h2>
+        <h2>Coming up</h2>
         <span className="small muted">Next 7 days</span>
       </div>
+      {feeds && feeds.length > 0 && (
+        <p className="small muted" style={{ margin: "-4px 0 10px" }}>
+          Calendar: {feeds.map((f) => f.host).join(", ")}
+          {feeds.some((f) => f.error) ? ` · ${feeds.find((f) => f.error)?.error}` : ""} ·{" "}
+          <button onClick={disconnectCalendar} style={{ background: "none", border: 0, padding: 0, color: "var(--accent-ink)", textDecoration: "underline", cursor: "pointer", font: "inherit" }}>
+            Disconnect
+          </button>
+        </p>
+      )}
       <div className="list">
-        {bookings === null && <div className="empty">Loading...</div>}
-        {bookings?.length === 0 && me && !me.callaLinked && (me.admin ? <ConnectCalla /> : <div className="empty">Calla bookings you organize show up here once Calla is connected.</div>)}
-        {bookings?.length === 0 && me?.callaLinked && <div className="empty">Nothing booked in the next 7 days.</div>}
-        {bookings?.map((b) => (
-          <div className="row" key={b.uid}>
-            <div style={{ minWidth: 0 }}>
-              <div className="row-title">
-                {b.title} {b.pending ? <span className="chip">Needs your OK</span> : null}
-              </div>
-              <div className="row-sub" style={{ whiteSpace: "normal" }}>
-                {slot(b.startAt, b.endAt)}
-                {b.attendees.length ? ` · with ${b.attendees.join(", ")}` : ""} · {b.location}
-              </div>
-            </div>
-            <div className="row-actions">
-              {b.joinUrl && (
-                <a className="btn btn-sm btn-ghost" href={b.joinUrl} target="_blank" rel="noopener noreferrer" title={`Open the ${b.location} link`}>
-                  <ExternalLink size={16} /> <span className="hide-sm">{b.location}</span>
-                </a>
-              )}
-              <CopyLink code={b.code} />
-              <a className="btn btn-sm btn-primary" href={`/h/${b.code}`}>
-                Start
-              </a>
-            </div>
-          </div>
-        ))}
+        {(bookings === null || calItems === null) && <div className="empty">Loading...</div>}
+        {feeds && feeds.length === 0 && <ConnectCalendar onDone={load} />}
+        {me?.admin && !me.callaLinked && <ConnectCalla />}
+        {bookings && calItems && bookings.length + calItems.length === 0 && (feeds?.length || me?.callaLinked) ? <div className="empty">Nothing in the next 7 days.</div> : null}
+        {bookings &&
+          calItems &&
+          ([...bookings.map((b) => ({ kind: "calla", b, at: b.startAt }) as Upcoming), ...calItems.map((e) => ({ kind: "cal", e, at: e.startAt }) as Upcoming)]
+            .sort((x, y) => x.at - y.at)
+            .map((u) =>
+              u.kind === "calla" ? (
+                <div className="row" key={`b-${u.b.uid}`}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row-title">
+                      {u.b.title} <span className="chip">Calla</span> {u.b.pending ? <span className="chip">Needs your OK</span> : null}
+                    </div>
+                    <div className="row-sub" style={{ whiteSpace: "normal" }}>
+                      {slot(u.b.startAt, u.b.endAt)}
+                      {u.b.attendees.length ? ` · with ${u.b.attendees.join(", ")}` : ""} · {u.b.location}
+                    </div>
+                  </div>
+                  <div className="row-actions">
+                    {u.b.joinUrl && (
+                      <a className="btn btn-sm btn-ghost" href={u.b.joinUrl} target="_blank" rel="noopener noreferrer" title={`Open the ${u.b.location} link`}>
+                        <ExternalLink size={16} /> <span className="hide-sm">{u.b.location}</span>
+                      </a>
+                    )}
+                    <CopyLink code={u.b.code} />
+                    <a className="btn btn-sm btn-primary" href={`/h/${u.b.code}`}>
+                      Start
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <div className="row" key={`e-${u.e.owner}-${u.e.id}`}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row-title">{u.e.title}</div>
+                    <div className="row-sub" style={{ whiteSpace: "normal" }}>
+                      {slot(u.e.startAt, u.e.endAt)} · {u.e.location}
+                    </div>
+                  </div>
+                  <div className="row-actions">
+                    {u.e.joinUrl && (
+                      <a className="btn btn-sm btn-ghost" href={u.e.joinUrl} target="_blank" rel="noopener noreferrer" title={`Open the ${u.e.location} link`}>
+                        <ExternalLink size={16} /> <span className="hide-sm">{u.e.location}</span>
+                      </a>
+                    )}
+                    <CopyLink code={() => calendarRoom(u.e)} />
+                    <button
+                      className="btn btn-sm btn-primary"
+                      onClick={async () => {
+                        try {
+                          location.href = `/h/${await calendarRoom(u.e)}`;
+                        } catch {
+                          setError("Couldn't open a room for that meeting. Try again.");
+                        }
+                      }}
+                    >
+                      Start in Rondo
+                    </button>
+                  </div>
+                </div>
+              ),
+            ))}
       </div>
 
       <div className="section-head">
