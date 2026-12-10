@@ -48,12 +48,21 @@ interface Meta {
   call?: { startedAt: number; names: string[]; recorded: boolean };
 }
 
+export interface ChatFile {
+  id: string;
+  name: string;
+  mime: string;
+  bytes: number;
+  url: string; // signed, expires after a day
+}
+
 interface ChatMsg {
   id: string;
   pid: string;
   name: string;
   text: string;
   at: number;
+  file?: ChatFile;
 }
 
 interface Caption {
@@ -102,6 +111,14 @@ export class Room extends DurableObject<Env> {
       const pid = url.searchParams.get("pid") || "";
       const p = this.people().find((x) => x.pid === pid);
       return Response.json({ ok: !!p && p.admitted && !this.meta?.endedAt });
+    }
+    if (url.pathname === "/file" && request.method === "POST") {
+      // The Worker stored a chat file for this person (after checking their token and /allowed); post it.
+      const body = (await request.json().catch(() => null)) as { pid?: string; file?: ChatFile } | null;
+      const p = this.people().find((x) => x.pid === body?.pid);
+      if (!p || !p.admitted || !body?.file || this.meta?.endedAt) return new Response("not in call", { status: 409 });
+      await this.postChat({ id: randomId(10), pid: p.pid, name: p.name, text: "", at: Date.now(), file: body.file });
+      return new Response("ok");
     }
     if (url.pathname === "/status") {
       return Response.json({ meta: this.meta, people: this.people().map((p) => ({ pid: p.pid, name: p.name, role: p.role, admitted: p.admitted })) });
@@ -195,6 +212,13 @@ export class Room extends DurableObject<Env> {
     this.broadcastState();
     await this.markActive(true);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private async postChat(m: ChatMsg) {
+    this.chat.push(m);
+    if (this.chat.length > 200) this.chat = this.chat.slice(-200);
+    await this.ctx.storage.put("chat", this.chat);
+    this.broadcast({ t: "chat", msg: m });
   }
 
   private you(p: Person) {
@@ -364,11 +388,7 @@ export class Room extends DurableObject<Env> {
       case "chat": {
         const text = String(msg.text || "").trim().slice(0, 2000);
         if (!text) return;
-        const m: ChatMsg = { id: randomId(10), pid: me.pid, name: me.name, text, at: Date.now() };
-        this.chat.push(m);
-        if (this.chat.length > 200) this.chat = this.chat.slice(-200);
-        await this.ctx.storage.put("chat", this.chat);
-        this.broadcast({ t: "chat", msg: m });
+        await this.postChat({ id: randomId(10), pid: me.pid, name: me.name, text, at: Date.now() });
         return;
       }
       case "hand": {
