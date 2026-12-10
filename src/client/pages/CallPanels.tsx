@@ -48,7 +48,8 @@ import type { Local } from "../media/local";
 import { speakerSupported } from "../media/speaker";
 import type { RoomSocket } from "../room/useRoomSocket";
 import { groupMessages, splitLinks } from "../room/chatText";
-import type { ChatFile } from "../room/types";
+import type { ChatFile, ChatGif } from "../room/types";
+import { GifPicker } from "./GifPicker";
 import { DeviceSelect, SpeakerSelect, Switch, useObs } from "./Join";
 
 export type PanelKind = "chat" | "people" | "settings";
@@ -184,6 +185,14 @@ function Attachment({ file }: { file: ChatFile }) {
   );
 }
 
+function GifMessage({ gif }: { gif: ChatGif }) {
+  return (
+    <div className="att att-media att-gif">
+      <img src={gif.url} width={gif.w} height={gif.h} alt={gif.title} title={gif.title} loading="lazy" referrerPolicy="no-referrer" />
+    </div>
+  );
+}
+
 // React escapes the text, and only http(s) addresses become links.
 function linkify(text: string): ReactNode[] {
   return splitLinks(text).map((p, i) =>
@@ -203,6 +212,7 @@ export function ChatPane({ rs, selfPid, code, token }: { rs: RoomSocket; selfPid
   const [fileError, setFileError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [missed, setMissed] = useState(0);
+  const [gifs, setGifs] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -318,7 +328,17 @@ export function ChatPane({ rs, selfPid, code, token }: { rs: RoomSocket; selfPid
                     {!mine && <b>{g.name}</b>}
                     <time dateTime={new Date(g.at).toISOString()}>{mine ? `You · ${clock(g.at)}` : clock(g.at)}</time>
                   </div>
-                  {g.msgs.map((m) => (m.file ? <Attachment key={m.id} file={m.file} /> : <div key={m.id} className="bubble">{linkify(m.text)}</div>))}
+                  {g.msgs.map((m) =>
+                    m.file ? (
+                      <Attachment key={m.id} file={m.file} />
+                    ) : m.gif ? (
+                      <GifMessage key={m.id} gif={m.gif} />
+                    ) : (
+                      <div key={m.id} className="bubble">
+                        {linkify(m.text)}
+                      </div>
+                    ),
+                  )}
                 </div>
               </div>
             );
@@ -348,6 +368,17 @@ export function ChatPane({ rs, selfPid, code, token }: { rs: RoomSocket; selfPid
             </button>
           </div>
         )}
+        {gifs && rs.gifKey && (
+          <GifPicker
+            apiKey={rs.gifKey}
+            onClose={() => (setGifs(false), box.current?.focus())}
+            onPick={(g) => {
+              rs.send({ t: "chat", gif: { url: g.send.url, w: g.send.w, h: g.send.h, title: g.title } });
+              setGifs(false);
+              box.current?.focus();
+            }}
+          />
+        )}
         <form
           className="composer"
           onSubmit={(e) => {
@@ -369,6 +400,11 @@ export function ChatPane({ rs, selfPid, code, token }: { rs: RoomSocket; selfPid
           <button type="button" className="icon-btn" onClick={() => picker.current?.click()} disabled={!token || !!sending} aria-label="Share a file or picture" title="Share a file or picture">
             <Paperclip className="icon" />
           </button>
+          {rs.gifKey && (
+            <button type="button" className="icon-btn gif-btn" onClick={() => setGifs((v) => !v)} aria-pressed={gifs} aria-label="Send a GIF" title="Send a GIF">
+              GIF
+            </button>
+          )}
           <label htmlFor="chat-input" className="sr-only">
             Message
           </label>
