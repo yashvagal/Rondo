@@ -6,6 +6,14 @@
   `X-Cal-Signature-256` (HMAC-SHA256 of the raw body), keeps only bookings whose organizer is a host, and
   stores them in `calla_bookings`. Every booking gets a Rondo room (from a Rondo link in the booking, else
   from the uid), so a Google Meet booking can move to Rondo by sending the guest link.
+- **Calendar feed:** a host pastes their calendar's private iCal address (Google "Secret address in iCal
+  format" or an Outlook ICS link) on the home page. It is checked, then stored encrypted in `calendar_feeds`.
+  The `CalendarFeed` Durable Object (`src/worker/calendar.ts`, one per owner email) fetches and parses it with
+  ical.js (recurring meetings, time zones, skipped and moved occurrences), caches the next 8 days in memory
+  for 10 minutes, and never writes events to storage. Parsing lives in a Durable Object because a busy
+  calendar needs more CPU than a free-plan Worker request allows. "Start in Rondo" on an event makes a named
+  room once per occurrence (`calendarRoomCode(owner, uid@start)`), owned by that host. Calla bookings at the
+  same start time are shown once (the Calla row wins).
 - **Cairn meeting log:** when a call with 2+ people and 2+ minutes ends, the Room DO (`finishCall`,
   `src/worker/room.ts:539`) posts a row to Cairn's "Rondo meetings" database (`src/worker/cairn.ts`):
   title, date, minutes, first names, kind, room code, recordings link. Never chat, captions or audio.
@@ -14,7 +22,7 @@
 - **Calla Video:** Calla computes `callaRoomCode(bookingUid)` (`src/worker/tokens.ts:93`) and uses
   `https://rondo.studiko.app/r/<code>` as the meeting link. Guests get a virtual room; the host's first
   visit (via `/h/<code>`) makes the `rooms` row. Hosts can check a code at `/api/host/calla-code?uid=`.
-- **Minuet captions:** host gets a tap token (`src/worker/index.ts:209`). Minuet connects
+- **Minuet captions:** host gets a tap token (`src/worker/index.ts:214`). Minuet connects
   `wss://rondo.studiko.app/tap/<code>?t=`; the Room DO creates Realtime WebSocket adapters for each
   person's mic (`ensureAdapters`, `src/worker/room.ts:616`), downsamples PCM to 16 kHz mono and sends
   binary frames `[speaker index u16 LE][PCM s16le]` plus JSON `{t:"speakers"}`; Minuet sends back

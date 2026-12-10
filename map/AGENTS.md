@@ -28,7 +28,7 @@ cards cite `path:line`.
 | If | Go to |
 |---|---|
 | how the map is laid out | [CONTEXT.md](CONTEXT.md) |
-| a table or stored record | [objects/](objects/) cards, one per table, plus the room Durable Object |
+| a table or stored record | [objects/](objects/) cards, one per table, plus the room and calendar Durable Objects |
 | the usage cap, cron, recordings retention | [processes/usage-cap.md](processes/usage-cap.md), [processes/retention.md](processes/retention.md) |
 | who joins how (hosts, guests, tokens) | [processes/join-flow.md](processes/join-flow.md) |
 | media and the Realtime proxy | [processes/media.md](processes/media.md) |
