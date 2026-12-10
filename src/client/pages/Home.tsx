@@ -1,4 +1,4 @@
-import { Check, Copy, Download, FileText, Link2, Trash2, Video } from "lucide-react";
+import { CalendarDays, Check, Copy, Download, ExternalLink, FileText, KeyRound, Link2, Trash2, Video } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { ApiError, api, roomLink } from "../api";
 import { Brand, Rings } from "../components/Brand";
@@ -14,6 +14,10 @@ interface RoomRow {
 }
 interface Me {
   email: string;
+  admin: boolean;
+  privateDomain: boolean;
+  callaLinked: boolean;
+  cairnLog: boolean;
   usage: { state: string; usedGb: number; thresholds: { warn: number; stopNew: number; halt: number }; exact: boolean };
 }
 interface RecRow {
@@ -41,6 +45,83 @@ const when = (t: number | null) => {
   const sameDay = d.toDateString() === today.toDateString();
   return sameDay ? `Today, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : d.toLocaleDateString([], { month: "short", day: "numeric" });
 };
+interface Booking {
+  uid: string;
+  code: string;
+  title: string;
+  startAt: number;
+  endAt: number;
+  pending: boolean;
+  attendees: string[];
+  location: string;
+  joinUrl: string | null;
+}
+
+const slot = (start: number, end: number) => {
+  const s = new Date(start);
+  const now = new Date();
+  const tomorrow = new Date(now.getTime() + 86400_000);
+  const time = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (start <= now.getTime() && end > now.getTime()) return `Now, until ${time(new Date(end))}`;
+  const day =
+    s.toDateString() === now.toDateString() ? "Today" : s.toDateString() === tomorrow.toDateString() ? "Tomorrow" : s.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return `${day}, ${time(s)}`;
+};
+
+function ConnectCalla() {
+  const [hook, setHook] = useState<{ url: string; secret: string; events: string[] } | null>(null);
+  const [copied, setCopied] = useState<"" | "url" | "secret">("");
+  const [err, setErr] = useState("");
+  const copy = async (what: "url" | "secret", text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      setTimeout(() => setCopied(""), 1800);
+    } catch {}
+  };
+  if (!hook) {
+    return (
+      <div className="empty" style={{ display: "grid", gap: 10, justifyItems: "center" }}>
+        <span>Connect your Calla calendar to see bookings here with a Rondo room ready for each one.</span>
+        <button
+          className="btn btn-sm"
+          onClick={() =>
+            api<{ url: string; secret: string; events: string[] }>("/api/host/calla/hook")
+              .then(setHook)
+              .catch((e) => setErr(e instanceof ApiError ? e.message : "Couldn't load the Calla settings."))
+          }
+        >
+          <CalendarDays size={16} /> Connect Calla
+        </button>
+        {err && <span className="small">{err}</span>}
+      </div>
+    );
+  }
+  return (
+    <div className="banner" style={{ display: "grid", gap: 10 }}>
+      <strong>Connect Calla (one time)</strong>
+      <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
+        <li>In Calla, open Settings, then Developer, then Webhooks, and tap New.</li>
+        <li>
+          Subscriber URL: <code style={{ wordBreak: "break-all" }}>{hook.url}</code>{" "}
+          <button className="btn btn-sm" onClick={() => copy("url", hook.url)}>
+            {copied === "url" ? <Check size={16} /> : <Copy size={16} />} {copied === "url" ? "Copied" : "Copy"}
+          </button>
+        </li>
+        <li>
+          Secret: tap{" "}
+          <button className="btn btn-sm" onClick={() => copy("secret", hook.secret)}>
+            {copied === "secret" ? <Check size={16} /> : <KeyRound size={16} />} {copied === "secret" ? "Copied" : "Copy secret"}
+          </button>{" "}
+          and paste it into Calla's secret box. Keep it to yourself.
+        </li>
+        <li>Events: {hook.events.join(", ")}. Leave the payload template empty, then save.</li>
+        <li>Your next booking or change shows up here within seconds. Earlier bookings appear once they change.</li>
+      </ol>
+    </div>
+  );
+}
+
 const mb = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(0.1, b / 1e6).toFixed(1)} MB`);
 
 function CopyLink({ code }: { code: string }) {
@@ -67,20 +148,23 @@ export function Home() {
   const [me, setMe] = useState<Me | null>(null);
   const [rooms, setRooms] = useState<RoomRow[] | null>(null);
   const [recs, setRecs] = useState<{ recordings: RecRow[]; tracks: RecTrack[] } | null>(null);
+  const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [m, r, rc] = await Promise.all([
+      const [m, r, rc, b] = await Promise.all([
         api<Me>("/api/host/me"),
         api<{ rooms: RoomRow[] }>("/api/host/rooms"),
         api<{ recordings: RecRow[]; tracks: RecTrack[] }>("/api/host/recordings"),
+        api<{ bookings: Booking[] }>("/api/host/calla/upcoming"),
       ]);
       setMe(m);
       setRooms(r.rooms);
       setRecs(rc);
+      setBookings(b.bookings);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't load your meetings.");
     }
@@ -89,6 +173,10 @@ export function Home() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (recs && location.hash === "#recordings") document.getElementById("recordings")?.scrollIntoView();
+  }, [recs]);
 
   const create = async (kind: "instant" | "named", t?: string) => {
     setBusy(true);
@@ -199,6 +287,40 @@ export function Home() {
       </section>
 
       <div className="section-head">
+        <h2>Coming up from Calla</h2>
+        <span className="small muted">Next 7 days</span>
+      </div>
+      <div className="list">
+        {bookings === null && <div className="empty">Loading...</div>}
+        {bookings?.length === 0 && me && !me.callaLinked && (me.admin ? <ConnectCalla /> : <div className="empty">Calla bookings you organize show up here once Calla is connected.</div>)}
+        {bookings?.length === 0 && me?.callaLinked && <div className="empty">Nothing booked in the next 7 days.</div>}
+        {bookings?.map((b) => (
+          <div className="row" key={b.uid}>
+            <div style={{ minWidth: 0 }}>
+              <div className="row-title">
+                {b.title} {b.pending ? <span className="chip">Needs your OK</span> : null}
+              </div>
+              <div className="row-sub" style={{ whiteSpace: "normal" }}>
+                {slot(b.startAt, b.endAt)}
+                {b.attendees.length ? ` · with ${b.attendees.join(", ")}` : ""} · {b.location}
+              </div>
+            </div>
+            <div className="row-actions">
+              {b.joinUrl && (
+                <a className="btn btn-sm btn-ghost" href={b.joinUrl} target="_blank" rel="noopener noreferrer" title={`Open the ${b.location} link`}>
+                  <ExternalLink size={16} /> <span className="hide-sm">{b.location}</span>
+                </a>
+              )}
+              <CopyLink code={b.code} />
+              <a className="btn btn-sm btn-primary" href={`/h/${b.code}`}>
+                Start
+              </a>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="section-head">
         <h2>Your meetings</h2>
       </div>
       <div className="list">
@@ -227,10 +349,15 @@ export function Home() {
         ))}
       </div>
 
-      <div className="section-head">
+      <div className="section-head" id="recordings">
         <h2>Recordings and transcripts</h2>
         <span className="small muted">Kept 30 days</span>
       </div>
+      {me?.privateDomain && (
+        <p className="banner" style={{ marginTop: 0 }}>
+          You're signed in with a Nightingale address, so these meetings stay out of Cairn. Don't record or caption calls about patient or study data: recordings are stored with Cloudflare and aren't covered by a BAA.
+        </p>
+      )}
       <div className="list">
         {recs?.recordings.length === 0 && <div className="empty">Nothing recorded yet. Press Record in a call; everyone's audio is saved as its own file.</div>}
         {recs?.recordings.map((r) => {
