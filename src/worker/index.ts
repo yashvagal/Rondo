@@ -5,6 +5,7 @@ import { hostEmail } from "./access";
 import { type CalEvent, calendarRoomCode, cleanFeedUrl, joinLabel, openUrl, sealUrl } from "./calendar";
 import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
 import { type Env, num } from "./env";
+import { type FileRow, checkUpload, deleteFile, expireFiles, fileLinkOk, saveFile, serveFile, signFileLink, storageCap, storageUsed } from "./files";
 import { authUrl, cleanClient, exchangeCode, googleEvents, loadClient, makeState, parseLink, readState, redirectUri, revoke, saveClient, sealLink } from "./google";
 import { isAdmin, isPrivateOwner, ownersFor, parseHosts } from "./hosts";
 import { mediaProxy } from "./proxy";
@@ -101,7 +102,11 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (!ROOM_CODE_RE.test(code)) return err(404, "no_room", "This link isn't a Rondo meeting.");
     const room = await getRoomOrCalla(env, code);
     if (!room) return err(404, "no_room", "This link isn't a Rondo meeting.");
-    if (method === "GET" && parts.length === 4) return json({ code: room.code, title: room.title, cap: await currentCap(env) });
+    if (method === "GET" && parts.length === 4) {
+      // A host who is already signed in (Access cookie) is sent straight to the host page; guests never see a
+      // host sign-in link.
+      return json({ code: room.code, title: room.title, cap: await currentCap(env), host: await canHostHere(request, env, code) });
+    }
     if (method === "POST" && parts[4] === "knock") {
       const cap = await currentCap(env);
       if (cap === "halt" || cap === "stop_new") return err(503, "usage_cap", "Meetings are paused for the rest of the month.");
@@ -117,6 +122,18 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   // ---------- Calla webhook (signed by Calla, see calla.ts) ----------
   if (url.pathname === "/api/calla/hook" && method === "POST") return handleCallaHook(request, env);
+
+  // ---------- files shared in chat (anyone let into the call; signed links to read) ----------
+  if (parts[1] === "files" && parts[2] && ROOM_CODE_RE.test(parts[2])) {
+    if (method === "POST" && parts.length === 3) return handleFileUpload(request, env, url, parts[2]);
+    if (method === "GET" && parts.length === 4 && /^[a-z0-9]{8,40}$/.test(parts[3])) {
+      if (!(await fileLinkOk(env.TOKEN_SECRET, parts[2], parts[3], url.searchParams.get("e"), url.searchParams.get("s")))) return err(403, "link_expired", "This file link has expired.");
+      const row = await env.DB.prepare("SELECT * FROM chat_files WHERE id = ? AND room_code = ? AND expires_at > ?").bind(parts[3], parts[2], Date.now()).first<FileRow>();
+      if (!row) return err(404, "not_found", "This file was removed.");
+      return serveFile(env, row);
+    }
+    return err(404, "not_found");
+  }
 
   // ---------- recording uploads (anyone in a recorded call, with an upload token) ----------
   if (parts[1] === "rec" && method === "POST" && parts.length === 4) {
@@ -229,6 +246,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   if (parts[2] === "recordings") return handleRecordings(request, env, parts, admin ? [...owners, "calla"] : owners);
+  if (parts[2] === "files") return handleHostFiles(request, env, parts, admin ? [...owners, "calla"] : owners);
 
   if (parts[2] === "calla-code" && method === "GET") {
     const uid = url.searchParams.get("uid") || "";
@@ -422,6 +440,65 @@ async function handleGoogle(request: Request, env: Env, url: URL, parts: string[
   return err(404, "not_found");
 }
 
+// Is the person opening a guest link a signed-in host who may host this room?
+async function canHostHere(request: Request, env: Env, code: string): Promise<boolean> {
+  const email = env.DEV_HOST_EMAIL || (await hostEmail(request, env).catch(() => null));
+  if (!email) return false;
+  const hosts = parseHosts(env.HOST_EMAILS);
+  return isAdmin(hosts, email) || mayHost(env, code, ownersFor(hosts, email));
+}
+
+// ---------- chat files (see files.ts) ----------
+
+async function handleFileUpload(request: Request, env: Env, url: URL, code: string): Promise<Response> {
+  const tok = await verifyToken(env.TOKEN_SECRET, url.searchParams.get("t"));
+  if (!tok || tok.use || tok.r !== code || (tok.role !== "host" && tok.role !== "member")) return err(401, "not_allowed", "Join the call to share files.");
+  const allowed = (await roomStub(env, code)
+    .fetch(`https://room/allowed?pid=${encodeURIComponent(tok.p)}`)
+    .then((r) => r.json())
+    .catch(() => ({ ok: false }))) as { ok: boolean };
+  if (!allowed.ok) return err(403, "not_in_call", "Join the call to share files.");
+  const check = await checkUpload(env, code, request.headers.get("X-File-Name"), Number(request.headers.get("Content-Length") || "0"));
+  if (!check.ok) return err(check.status, check.error, check.message);
+  const body = await request.arrayBuffer();
+  if (!body.byteLength || body.byteLength > 25 * 1024 * 1024) return err(413, "too_large", "Files can be up to 25 MB.");
+  const row = await saveFile(env, code, check.name, check.mime, body, tok.n);
+  const file = { id: row.id, name: row.name, mime: row.mime, bytes: row.bytes, url: await signFileLink(env.TOKEN_SECRET, code, row.id) };
+  const posted = await roomStub(env, code).fetch("https://room/file", { method: "POST", body: JSON.stringify({ pid: tok.p, file }) });
+  if (!posted.ok) {
+    await deleteFile(env, row);
+    return err(409, "not_in_call", "You left the call before the file finished sending.");
+  }
+  return json({ ok: true, file }, 201);
+}
+
+// Hosts see files shared in their rooms' chats, like recordings, until they expire.
+async function handleHostFiles(request: Request, env: Env, parts: string[], owners: string[]): Promise<Response> {
+  const marks = owners.map(() => "?").join(", ");
+  const mine = `room_code IN (SELECT code FROM rooms WHERE created_by IN (${marks}))`;
+  if (parts.length === 3 && request.method === "GET") {
+    const rows = await env.DB.prepare(`SELECT f.*, (SELECT title FROM rooms WHERE code = f.room_code) AS room_title FROM chat_files f WHERE expires_at > ? AND ${mine} ORDER BY created_at DESC LIMIT 100`)
+      .bind(Date.now(), ...owners)
+      .all<FileRow & { room_title: string | null }>();
+    const files = [];
+    for (const r of rows.results) {
+      files.push({ id: r.id, name: r.name, mime: r.mime, bytes: r.bytes, by: r.uploader_name, roomTitle: r.room_title ?? "Meeting", createdAt: r.created_at, expiresAt: r.expires_at, url: await signFileLink(env.TOKEN_SECRET, r.room_code, r.id, undefined, 3600) });
+    }
+    return json({ files });
+  }
+  const id = parts[3];
+  if (!id || !/^[a-z0-9]{8,40}$/.test(id) || parts.length !== 4) return err(404, "not_found");
+  const row = await env.DB.prepare(`SELECT id, room_code FROM chat_files WHERE id = ? AND ${mine}`)
+    .bind(id, ...owners)
+    .first<{ id: string; room_code: string }>();
+  if (!row) return err(404, "not_found");
+  if (request.method === "DELETE") {
+    await deleteFile(env, row);
+    return json({ ok: true });
+  }
+  return err(405, "method_not_allowed");
+}
+
 // A non-admin host may host their own rooms, and Calla rooms for bookings they organize.
 async function mayHost(env: Env, code: string, owners: string[]): Promise<boolean> {
   const room = await getRoom(env, code);
@@ -463,9 +540,7 @@ async function handleRecUpload(request: Request, env: Env, url: URL, recId: stri
   if (rec.ended_at && Date.now() - rec.ended_at > 120_000) return err(410, "recording_ended");
   const len = Number(request.headers.get("Content-Length") || "0");
   if (!len || len > 3 * 1024 * 1024) return err(413, "too_large");
-  const maxBytes = num(env.REC_MAX_GB, 8) * 1e9;
-  const used = await env.DB.prepare("SELECT COALESCE(SUM(bytes), 0) AS b FROM recordings WHERE expires_at > ?").bind(Date.now()).first<{ b: number }>();
-  if ((used?.b ?? 0) + len > maxBytes) return err(507, "storage_full", "Recording storage is full. Older recordings are removed after 30 days.");
+  if ((await storageUsed(env)) + len > storageCap(env)) return err(507, "storage_full", "Recording storage is full. Older recordings are removed after 30 days.");
   const mime = (request.headers.get("Content-Type") || "audio/webm").split(";")[0];
   if (!/^audio\/(webm|ogg|mp4)$/.test(mime)) return err(415, "audio_only");
   const body = await request.arrayBuffer();
@@ -639,6 +714,7 @@ export default {
       (async () => {
         await checkUsage(env);
         await expireRecordings(env);
+        await expireFiles(env);
         await cleanupCalla(env);
       })(),
     );
