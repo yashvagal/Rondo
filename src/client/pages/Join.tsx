@@ -91,6 +91,10 @@ function Preview() {
   const camOn = useObs(local.camera.isBroadcasting$, false);
   const micOn = useObs(local.mic.isBroadcasting$, false);
   const camTrack = useObs(local.camera.broadcastTrack$, null as MediaStreamTrack | null);
+  const camWant = useObs(local.camWant$, local.camWant$.value);
+  // Watching the mic here makes its on/off state real before joining. Without it the button showed "off"
+  // while Rondo still meant to start the mic, and joining turned it on.
+  useObs(local.mic.broadcastTrack$, null as MediaStreamTrack | null);
   const camError = useObs(local.camera.error$, null as Error | null);
   const micError = useObs(local.mic.error$, null as Error | null);
   const mirror = useObs(mirror$, mirror$.value);
@@ -101,7 +105,7 @@ function Preview() {
         {camOn && camTrack ? <VideoEl track={camTrack} mirror={mirror} /> : null}
         {!camOn && (
           <div className="preview-off">
-            <span>Camera is off</span>
+            <span>{camWant ? "Starting camera..." : "Camera is off"}</span>
           </div>
         )}
         <div className="preview-bar">
@@ -110,7 +114,7 @@ function Preview() {
           </button>
           <button
             className={`ctl ${camOn ? "" : "off"}`}
-            onClick={() => (camOn ? local.camera.stopBroadcasting() : local.camera.startBroadcasting())}
+            onClick={() => local.camera.toggleBroadcasting()}
             aria-pressed={camOn}
             aria-label={camOn ? "Turn camera off" : "Turn camera on"}
           >
