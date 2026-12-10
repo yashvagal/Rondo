@@ -5,6 +5,7 @@ export interface Env extends AccessEnv {
   DB: D1Database;
   REC: R2Bucket;
   ROOM: DurableObjectNamespace;
+  CALENDAR: DurableObjectNamespace; // CalendarFeed: fetches and parses a host's calendar (calendar.ts)
   POSTIE_DB?: D1Database;
 
   PUBLIC_URL: string; // https://rondo.studiko.app

@@ -114,6 +114,10 @@ export async function handleCallaHook(request: Request, env: Env): Promise<Respo
   if (!(await signatureOk(await callaHookSecret(env), text, request.headers.get("X-Cal-Signature-256")))) {
     return new Response("bad signature", { status: 401 });
   }
+  // Any correctly signed call, including Calla's ping test, proves the webhook is connected.
+  await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('calla_hook_seen', '1', ?) ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at")
+    .bind(Date.now())
+    .run();
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -124,7 +128,14 @@ export async function handleCallaHook(request: Request, env: Env): Promise<Respo
   const booking = parseBooking(body, env.PUBLIC_URL);
   if (!booking) return Response.json({ ok: true, ignored: true });
   // Only bookings a Rondo host organizes are kept; anything else is dropped without storing it.
-  if (!isHost(parseHosts(env.HOST_EMAILS), booking.organizerEmail)) return Response.json({ ok: true, ignored: true });
+  if (!isHost(parseHosts(env.HOST_EMAILS), booking.organizerEmail)) {
+    // Remember the last organizer we turned away (an address, nothing about the booking), so a Calla account
+    // under an address Rondo doesn't know is easy to spot.
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('calla_last_ignored_organizer', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+      .bind(booking.organizerEmail, Date.now())
+      .run();
+    return Response.json({ ok: true, ignored: true });
+  }
   const code = booking.roomFromLink ?? (await callaRoomCode(booking.uid));
   const stmts = [
     env.DB.prepare(

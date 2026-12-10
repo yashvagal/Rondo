@@ -11,6 +11,8 @@ Where each part of Rondo came from. Checked Dec 9, 2026.
 | `partytracks` 0.0.56 | npm, Cloudflare (cloudflare/partykit) | ISC |
 | `@mediapipe/tasks-vision` 0.10.21 | npm, Google | Apache 2.0 |
 | `lucide-react` 0.468.0 | npm | ISC |
+| `ical.js` 2.2.1 | npm, Mozilla (kewisch/ical.js), no dependencies or install scripts, used unmodified | MPL 2.0 |
+| `src/worker/calendar.ts` | Written for Rondo (calendar feed, encryption, CalendarFeed Durable Object) | StudiUp, LLC |
 | `react`, `react-dom` 18.3.1, `rxjs` 7 | npm | MIT, Apache 2.0 (rxjs) |
 
 ## Starter code review (rights check)

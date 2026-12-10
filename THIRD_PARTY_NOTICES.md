@@ -30,3 +30,9 @@ Apache License, Version 2.0.
 ## partytracks, lucide-react
 
 ISC License. partytracks Copyright Cloudflare, Inc.; Lucide Copyright Lucide Contributors.
+
+## ical.js
+
+`ical.js` 2.2.1 (Philipp Kewisch and contributors, Mozilla) is used unmodified to read calendar feeds.
+Mozilla Public License, Version 2.0 (https://mozilla.org/MPL/2.0/). Its source is available at
+https://github.com/kewisch/ical.js.

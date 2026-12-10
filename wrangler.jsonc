@@ -12,8 +12,16 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/pt/*", "/ws/*", "/adapter/*", "/tap/*"]
   },
-  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOM", "class_name": "Room" },
+      { "name": "CALENDAR", "class_name": "CalendarFeed" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["CalendarFeed"] }
+  ],
   "d1_databases": [
     { "binding": "DB", "database_name": "rondo", "database_id": "6aebe3cb-2324-4f7c-b7c7-070dd2c638a9", "migrations_dir": "migrations" },
     { "binding": "POSTIE_DB", "database_name": "postie", "database_id": "264e0d8c-b996-4b72-bb5a-435e14f35da3" }
