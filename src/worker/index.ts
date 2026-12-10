@@ -2,6 +2,7 @@
 // recording uploads, and the cron that enforces the usage cap and recording retention.
 
 import { hostEmail } from "./access";
+import { type CalEvent, calendarRoomCode, cleanFeedUrl, joinLabel, openUrl, sealUrl } from "./calendar";
 import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
 import { type Env, num } from "./env";
 import { isAdmin, isPrivateOwner, ownersFor, parseHosts } from "./hosts";
@@ -10,6 +11,7 @@ import { ROOM_CODE_RE, callaRoomCode, newRoomCode, randomId, signToken, verifyTo
 import { checkUsage, computeUsage, currentCap } from "./usage";
 
 export { Room } from "./room";
+export { CalendarFeed } from "./calendar";
 
 const json = (body: unknown, status = 200, headers?: HeadersInit) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", ...(headers || {}) } });
@@ -134,11 +136,12 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (parts[2] === "me" && method === "GET") {
     const usage = await computeUsage(env);
     const calla = await env.DB.prepare(`SELECT COUNT(*) AS n FROM calla_bookings WHERE organizer_email IN (${ownerMarks})`).bind(...owners).first<{ n: number }>();
+    const hookSeen = admin ? await env.DB.prepare("SELECT updated_at FROM settings WHERE key = 'calla_hook_seen'").first<{ updated_at: number }>() : null;
     return json({
       email,
       admin,
       privateDomain: isPrivateOwner(email),
-      callaLinked: (calla?.n ?? 0) > 0,
+      callaLinked: (calla?.n ?? 0) > 0 || !!hookSeen,
       cairnLog: !!(env.CAIRN_API_KEY && env.CAIRN_MEETINGS_DB),
       usage: { state: usage.state, usedGb: +(usage.usedBytes / 1e9).toFixed(1), thresholds: usage.thresholds, exact: usage.actualBytes !== null },
     });
@@ -166,6 +169,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (!admin) return err(403, "admins_only", "Ask Yash to connect Calla.");
     return json({ url: `${env.PUBLIC_URL}/api/calla/hook`, secret: await callaHookSecret(env), events: ["Booking created", "Booking rescheduled", "Booking cancelled", "Booking requested", "Booking rejected"] });
   }
+
+  if (parts[2] === "calendar") return handleCalendar(request, env, parts, email, owners);
 
   if (parts[2] === "rooms" && parts.length === 3) {
     if (method === "GET") {
@@ -226,6 +231,98 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     const uid = url.searchParams.get("uid") || "";
     if (!uid || uid.length > 100) return err(400, "bad_request");
     return json({ code: await callaRoomCode(uid) });
+  }
+
+  return err(404, "not_found");
+}
+
+// ---------- calendar feed (see calendar.ts) ----------
+
+const FEED_ERRORS: Record<string, string> = {
+  bad_url: "That doesn't look like a calendar address. Copy the secret address in iCal format (it ends in .ics).",
+  unreachable: "Couldn't reach that calendar. Check the address and try again.",
+  not_a_calendar: "That address didn't return a calendar. Copy the secret address in iCal format.",
+  too_large: "That calendar is too big to read (over 8 MB).",
+  unreadable: "Couldn't read that calendar file.",
+};
+const feedError = (code: string) =>
+  FEED_ERRORS[code] ?? (code.startsWith("calendar_") ? "The calendar refused that address. Make sure it's the secret iCal address and that sharing it is allowed." : "Couldn't read the calendar.");
+
+async function readFeed(env: Env, owner: string, url: string, force = false): Promise<{ events?: CalEvent[]; error?: string }> {
+  const stub = env.CALENDAR.get(env.CALENDAR.idFromName(owner));
+  const res = await stub.fetch("https://calendar/read", { method: "POST", body: JSON.stringify({ url, force }) });
+  const body = (await res.json().catch(() => ({}))) as { events?: CalEvent[]; error?: string };
+  return res.ok ? { events: body.events ?? [] } : { error: body.error || "unreadable" };
+}
+
+async function handleCalendar(request: Request, env: Env, parts: string[], email: string, owners: string[]): Promise<Response> {
+  const method = request.method;
+  const marks = owners.map(() => "?").join(", ");
+
+  if (parts.length === 3 && method === "GET") {
+    const rows = await env.DB.prepare(`SELECT owner_email, url_host, last_ok_at, last_error FROM calendar_feeds WHERE owner_email IN (${marks})`)
+      .bind(...owners)
+      .all<{ owner_email: string; url_host: string; last_ok_at: number | null; last_error: string | null }>();
+    return json({ feeds: rows.results.map((r) => ({ owner: r.owner_email, host: r.url_host, lastOkAt: r.last_ok_at, error: r.last_error ? feedError(r.last_error) : null })) });
+  }
+
+  if (parts.length === 3 && method === "PUT") {
+    const body = await readJson<{ url?: string }>(request, 4096);
+    const url = cleanFeedUrl(body?.url);
+    if (!url) return err(400, "bad_url", feedError("bad_url"));
+    const test = await readFeed(env, email, url.href, true);
+    if (test.error) return err(400, test.error, feedError(test.error));
+    await env.DB.prepare(
+      `INSERT INTO calendar_feeds (owner_email, url_sealed, url_host, last_ok_at, last_error, updated_at) VALUES (?, ?, ?, ?, NULL, ?)
+       ON CONFLICT(owner_email) DO UPDATE SET url_sealed = excluded.url_sealed, url_host = excluded.url_host, last_ok_at = excluded.last_ok_at, last_error = NULL, updated_at = excluded.updated_at`,
+    )
+      .bind(email, await sealUrl(env, url.href), url.hostname, Date.now(), Date.now())
+      .run();
+    return json({ ok: true, events: test.events?.length ?? 0 });
+  }
+
+  if (parts.length === 3 && method === "DELETE") {
+    await env.DB.prepare("DELETE FROM calendar_feeds WHERE owner_email = ?").bind(email).run();
+    return json({ ok: true });
+  }
+
+  if (parts[3] === "upcoming" && method === "GET") {
+    const feeds = await env.DB.prepare(`SELECT owner_email, url_sealed FROM calendar_feeds WHERE owner_email IN (${marks})`)
+      .bind(...owners)
+      .all<{ owner_email: string; url_sealed: string }>();
+    const now = Date.now();
+    const bookings = await upcomingFor(env, owners, now);
+    const bookingStarts = bookings.map((b) => b.start_at);
+    const events: Record<string, unknown>[] = [];
+    for (const f of feeds.results) {
+      const url = await openUrl(env, f.url_sealed);
+      if (!url) continue;
+      const r = await readFeed(env, f.owner_email, url);
+      if (r.error) {
+        await env.DB.prepare("UPDATE calendar_feeds SET last_error = ? WHERE owner_email = ?").bind(r.error, f.owner_email).run();
+        continue;
+      }
+      await env.DB.prepare("UPDATE calendar_feeds SET last_ok_at = ?, last_error = NULL WHERE owner_email = ?").bind(now, f.owner_email).run();
+      for (const e of r.events ?? []) {
+        if (e.end <= now - 15 * 60_000 || e.start >= now + 7 * 86400_000 || e.allDay) continue;
+        // Calla bookings already show with their own room; skip the copy Calla wrote into the calendar.
+        if (bookingStarts.some((t) => Math.abs(t - e.start) < 60_000)) continue;
+        events.push({ owner: f.owner_email, id: e.id, title: e.title, startAt: e.start, endAt: e.end, location: joinLabel(e.joinUrl, e.location), joinUrl: e.joinUrl });
+      }
+    }
+    events.sort((a, b) => (a.startAt as number) - (b.startAt as number));
+    return json({ events: events.slice(0, 60) });
+  }
+
+  if (parts[3] === "room" && method === "POST") {
+    const body = await readJson<{ owner?: string; id?: string; title?: string }>(request);
+    const owner = (body?.owner || "").toLowerCase();
+    if (!owner || !owners.includes(owner) || typeof body?.id !== "string" || body.id.length > 300) return err(400, "bad_request");
+    const code = await calendarRoomCode(owner, body.id);
+    await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'named', ?, ?)")
+      .bind(code, cleanName(body.title, "Meeting"), owner, Date.now())
+      .run();
+    return json({ code });
   }
 
   return err(404, "not_found");
