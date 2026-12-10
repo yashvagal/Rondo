@@ -27,6 +27,7 @@ export interface RoomSocket {
   dismissNotice: (id: number) => void;
   rec: { id: string; recToken: string } | null;
   mediaToken: string | null;
+  gifKey: string | null;
   mutedBy: { by: string; at: number } | null;
   send: (msg: Record<string, unknown>) => void;
   reactionCount: number;
@@ -51,6 +52,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
   const [rec, setRec] = useState<RoomSocket["rec"]>(null);
   const [mediaToken, setMediaToken] = useState<string | null>(seat.host ? seat.token : (seat.memberToken ?? null));
   const [mutedBy, setMutedBy] = useState<RoomSocket["mutedBy"]>(null);
+  const [gifKey, setGifKey] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const seatRef = useRef(seat);
   const doneRef = useRef(false);
@@ -92,6 +94,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
               setMediaToken(m.memberToken);
             }
             if (m.chat) setChat(m.chat);
+            if (typeof m.gifKey === "string") setGifKey(m.gifKey);
             setPhase(m.you.admitted ? "in" : "lobby");
             break;
           case "lobby":
@@ -201,6 +204,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
     dismissNotice: useCallback((id: number) => setNotices((n) => n.filter((x) => x.id !== id)), []),
     rec,
     mediaToken,
+    gifKey,
     mutedBy,
     send,
     reactionCount,

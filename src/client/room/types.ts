@@ -38,6 +38,13 @@ export interface ChatFile {
   url: string;
 }
 
+export interface ChatGif {
+  url: string;
+  w: number;
+  h: number;
+  title: string;
+}
+
 export interface ChatMsg {
   id: string;
   pid: string;
@@ -45,6 +52,7 @@ export interface ChatMsg {
   text: string;
   at: number;
   file?: ChatFile;
+  gif?: ChatGif;
 }
 
 export interface CaptionLine {
