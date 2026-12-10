@@ -4,14 +4,14 @@ Schema: `migrations/0001_init.sql`. Database id `6aebe3cb-2324-4f7c-b7c7-070dd2c
 
 | Table | Line | Holds | Written by | Read by |
 |---|---|---|---|---|
-| `rooms` | 0001_init.sql:3 | room code, title, kind (instant, named, calla), active flag, archived | host API `src/worker/index.ts:126`; Calla rows made on host join (`getOrCreateCallaRoom`); `active` by the Room DO `markActive` | host home, sockets, cron (active rooms for halt) |
+| `rooms` | 0001_init.sql:3 | room code, title, kind (instant, named, calla), active flag, archived | host API `src/worker/index.ts:127`; Calla rows made on host join (`getOrCreateCallaRoom`); `active` by the Room DO `markActive` | host home, sockets, cron (active rooms for halt) |
 | `usage_daily` | 0001_init.sql:16 | estimated Realtime egress bytes per UTC day | Room DO alarm flush (`addEstimate`, `src/worker/usage.ts`) | `computeUsage` |
 | `cap_state` | 0001_init.sql:23 | single row id=1: current cap state for the month, last report | `checkUsage` `src/worker/usage.ts:133` | `currentCap` `src/worker/usage.ts:55` (cached 60 s per isolate) |
-| `recordings` | 0001_init.sql:34 | recording or transcript, title, expiry (30 days) | Room DO `startRecording` `src/worker/room.ts:578`, `saveTranscript` `src/worker/room.ts:713` | host recordings API `src/worker/index.ts:391`, retention cron |
+| `recordings` | 0001_init.sql:34 | recording or transcript, title, expiry (30 days) | Room DO `startRecording` `src/worker/room.ts:578`, `saveTranscript` `src/worker/room.ts:713` | host recordings API `src/worker/index.ts:485`, retention cron |
 | `calla_bookings` | 0002_calla_bookings.sql:4 | upcoming Calla bookings a host organizes: uid, room code, title, times, status, organizer email, attendee first and last names (no emails), location, outside join link | Calla webhook `handleCallaHook` `src/worker/calla.ts` (signed) | host home "Coming up from Calla", `mayHost`, guest page title; rows deleted 2 days after the end by the cron |
-| `calendar_feeds` | 0003_calendar_feeds.sql:4 | one row per host: their private iCal address, AES-GCM encrypted with a key derived from TOKEN_SECRET, plus its host name and last error | `PUT /api/host/calendar` (`handleCalendar`, `src/worker/index.ts`) | calendar routes; events themselves are never stored |
-| `settings` | 0003_calendar_feeds.sql:14 | small facts: `calla_hook_seen` (a signed Calla call arrived), `calla_last_ignored_organizer` | `handleCallaHook` | `/api/host/me` (`callaLinked`) |
-| `recording_tracks` | 0001_init.sql:48 | one row per person per recording: parts and bytes | upload route `src/worker/index.ts:362` | downloads |
+| `calendar_feeds` | 0003_calendar_feeds.sql:4 | one row per host: their private iCal address or a Google refresh token (`google:` prefix), AES-GCM encrypted with a key derived from TOKEN_SECRET, plus a label and last error | `PUT /api/host/calendar` (`handleCalendar`) and the Google callback (`handleGoogle`, `src/worker/index.ts`) | calendar routes; events themselves are never stored |
+| `settings` | 0003_calendar_feeds.sql:14 | small facts: `calla_hook_seen` (a signed Calla call arrived), `calla_last_ignored_organizer`, `google_oauth_client` (encrypted Client ID and secret) | `handleCallaHook`, `PUT /api/host/google/setup` | `/api/host/me` (`callaLinked`, `googleReady`), Google sign-in |
+| `recording_tracks` | 0001_init.sql:48 | one row per person per recording: parts and bytes | upload route `src/worker/index.ts:456` | downloads |
 
 `rooms.created_by` is the owner email; it decides who sees a room and its recordings (admins see rooms of
 every admin address). Calla rooms belong to the booking's organizer when Calla sent the booking.

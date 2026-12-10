@@ -14,6 +14,16 @@
   calendar needs more CPU than a free-plan Worker request allows. "Start in Rondo" on an event makes a named
   room once per occurrence (`calendarRoomCode(owner, uid@start)`), owned by that host. Calla bookings at the
   same start time are shown once (the Calla row wins).
+- **Google Calendar sign-in:** for Workspace accounts where the admin has turned the secret iCal address
+  off (Curanostics keeps outside sharing at free/busy, company-wide). An admin pastes an OAuth client
+  (Curanostics Cloud project `cura-projects`, audience Internal, redirect
+  `https://rondo.studiko.app/api/host/google/callback`) into the home page once; it is stored encrypted in
+  `settings` (`google_oauth_client`). "Connect Google Calendar" runs `handleGoogle` (`src/worker/index.ts`,
+  `src/worker/google.ts`): signed state plus a same-browser cookie, scope `calendar.events.readonly`,
+  offline access. The refresh token is sealed into `calendar_feeds` (`google:` prefix), filed under the
+  Google address when it is one of the host's own (so Curanostics stays a private owner). Events are read
+  live from the Calendar API (expanded occurrences; cancelled, declined, out-of-office and working-location
+  entries dropped) and never stored. Disconnect revokes the token at Google.
 - **Cairn meeting log:** when a call with 2+ people and 2+ minutes ends, the Room DO (`finishCall`,
   `src/worker/room.ts:539`) posts a row to Cairn's "Rondo meetings" database (`src/worker/cairn.ts`):
   title, date, minutes, first names, kind, room code, recordings link. Never chat, captions or audio.
@@ -22,7 +32,7 @@
 - **Calla Video:** Calla computes `callaRoomCode(bookingUid)` (`src/worker/tokens.ts:93`) and uses
   `https://rondo.studiko.app/r/<code>` as the meeting link. Guests get a virtual room; the host's first
   visit (via `/h/<code>`) makes the `rooms` row. Hosts can check a code at `/api/host/calla-code?uid=`.
-- **Minuet captions:** host gets a tap token (`src/worker/index.ts:214`). Minuet connects
+- **Minuet captions:** host gets a tap token (`src/worker/index.ts:217`). Minuet connects
   `wss://rondo.studiko.app/tap/<code>?t=`; the Room DO creates Realtime WebSocket adapters for each
   person's mic (`ensureAdapters`, `src/worker/room.ts:616`), downsamples PCM to 16 kHz mono and sends
   binary frames `[speaker index u16 LE][PCM s16le]` plus JSON `{t:"speakers"}`; Minuet sends back
