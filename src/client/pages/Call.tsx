@@ -11,7 +11,6 @@ import {
   MonitorUp,
   MoreHorizontal,
   PhoneOff,
-  Send,
   Smile,
   Sparkles,
   UserMinus,
@@ -19,31 +18,39 @@ import {
   Video,
   VideoOff,
   Wand2,
+  Settings,
   X,
   Circle,
   DoorOpen,
-  Download,
-  FileText,
-  Paperclip,
 } from "lucide-react";
-import { type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type Seat, api, clearSeat, roomLink } from "../api";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type Seat, api, clearSeat } from "../api";
 import { unlockAudio, useRemoteAudio } from "../components/AudioOut";
 import { BrandMark } from "../components/Brand";
 import { type Rid, Tile, usePulledVideo } from "../components/Tile";
 import { blurSupported } from "../media/blur";
+import { chatSound$, dataSaver$, knockSound$, mirror$ } from "../media/callPrefs";
+import { playChime } from "../media/chime";
 import type { Local } from "../media/local";
 import { useCall } from "../room/useCall";
 import { type RoomSocket, useRoomSocket } from "../room/useRoomSocket";
-import type { ChatFile, PersonView } from "../room/types";
-import { DeviceSelect, EffectToggles, SpeakerSelect, useObs } from "./Join";
+import type { PersonView } from "../room/types";
+import { ChatPane, CopyRoomLink, MOD, type PanelKind, PanelShell, PeoplePane, SettingsPane } from "./CallPanels";
+import { useObs } from "./Join";
 import type { PartyTracks } from "partytracks/client";
 
 const REACTIONS = ["👏", "😂", "❤️", "👍", "🎉", "😮", "🤔", "🙌"];
 
-function Ctl(props: { label: string; onClick: () => void; state?: "on" | "off"; children: ReactNode; count?: number; pressed?: boolean; className?: string }) {
+function Ctl(props: { label: string; keys?: string; onClick: () => void; state?: "on" | "off"; children: ReactNode; count?: number; pressed?: boolean; className?: string }) {
   return (
-    <button className={`ctl ${props.state ?? ""} ${props.className ?? ""}`} onClick={props.onClick} aria-label={props.label} title={props.label} aria-pressed={props.pressed}>
+    <button
+      className={`ctl ${props.state ?? ""} ${props.className ?? ""}`}
+      onClick={props.onClick}
+      aria-label={props.label}
+      aria-keyshortcuts={props.keys}
+      title={props.keys ? `${props.label} (${props.keys.replace("Meta", MOD).replace("Control", MOD)})` : props.label}
+      aria-pressed={props.pressed}
+    >
       {props.children}
       {props.count ? <span className="count">{props.count}</span> : null}
     </button>
@@ -89,7 +96,8 @@ function RemoteTile(props: {
 }) {
   const { p, pt, screen } = props;
   const meta = screen ? p.tracks.screen : p.tracks.cam;
-  const video = usePulledVideo(pt, screen || p.cam ? meta : undefined, ridFor(props.width), !screen);
+  const saver = useObs(dataSaver$, dataSaver$.value);
+  const video = usePulledVideo(pt, screen || p.cam ? meta : undefined, saver ? "l" : ridFor(props.width), !screen);
   const [menu, setMenu] = useState(false);
   const hostMenu =
     props.isHost && !screen ? (
@@ -140,6 +148,7 @@ function SelfTile(props: { local: Local; name: string; pid: string; hand: boolea
   const cam = useObs(local.camera.broadcastTrack$, null as MediaStreamTrack | null);
   const screen = useObs(local.screen.video.broadcastTrack$, null as MediaStreamTrack | null);
   const mic = useObs(local.mic.localMonitorTrack$, null as MediaStreamTrack | null);
+  const mirror = useObs(mirror$, mirror$.value);
   return (
     <Tile
       name={props.name}
@@ -150,317 +159,9 @@ function SelfTile(props: { local: Local; name: string; pid: string; hand: boolea
       audio={mic}
       micOn={micOn}
       hand={!props.screen && props.hand}
-      mirror={!props.screen}
+      mirror={!props.screen && mirror}
       screen={props.screen}
     />
-  );
-}
-
-const MAX_FILE = 25 * 1024 * 1024;
-const ACCEPT =
-  "image/png,image/jpeg,image/gif,image/webp,.heic,video/mp4,video/webm,video/quicktime,.m4v,audio/*,.pdf,.txt,.csv,.md,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.key,.pages,.numbers,.zip";
-const INLINE_IMG = /^image\/(png|jpeg|gif|webp)$/;
-const INLINE_VIDEO = /^video\/(mp4|webm)$/;
-const INLINE_AUDIO = /^audio\/(mpeg|mp4|wav|ogg)$/;
-const size = (b: number) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
-
-function uploadFile(code: string, token: string, file: File, onProgress: (pct: number) => void): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `/api/files/${code}?t=${encodeURIComponent(token)}`);
-    xhr.setRequestHeader("Content-Type", "application/octet-stream");
-    xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name || "pasted-image.png"));
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) return resolve();
-      let msg = "Couldn't send that file.";
-      try {
-        msg = (JSON.parse(xhr.responseText) as { message?: string }).message || msg;
-      } catch {}
-      reject(new Error(msg));
-    };
-    xhr.onerror = () => reject(new Error("Couldn't send that file. Check your connection."));
-    xhr.send(file);
-  });
-}
-
-function Attachment({ file }: { file: ChatFile }) {
-  if (INLINE_IMG.test(file.mime)) {
-    return (
-      <a className="att att-media" href={file.url} target="_blank" rel="noopener noreferrer" title={`Open ${file.name}`}>
-        <img src={file.url} alt={file.name} loading="lazy" />
-      </a>
-    );
-  }
-  if (INLINE_VIDEO.test(file.mime)) {
-    return (
-      <div className="att att-media">
-        <video src={file.url} controls preload="metadata" aria-label={file.name} />
-      </div>
-    );
-  }
-  return (
-    <div className="att att-file">
-      <FileText size={20} aria-hidden="true" />
-      <div className="att-meta">
-        <div className="att-name" title={file.name}>
-          {file.name}
-        </div>
-        <div className="small muted">{size(file.bytes)}</div>
-        {INLINE_AUDIO.test(file.mime) && <audio src={file.url} controls preload="none" aria-label={file.name} />}
-      </div>
-      <a className="icon-btn" href={file.url} download={file.name} aria-label={`Download ${file.name}`} title="Download">
-        <Download className="icon" />
-      </a>
-    </div>
-  );
-}
-
-function ChatPanel({ rs, selfPid, code, token, onClose }: { rs: RoomSocket; selfPid: string; code: string; token: string | null; onClose: () => void }) {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState<{ name: string; pct: number } | null>(null);
-  const [fileError, setFileError] = useState("");
-  const [dragging, setDragging] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    rs.markRead();
-    end.current?.scrollIntoView({ block: "end" });
-  }, [rs.chat.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!text.trim()) return;
-    rs.send({ t: "chat", text });
-    setText("");
-  };
-  const sendFiles = async (files: File[]) => {
-    if (!token || !files.length) return;
-    setFileError("");
-    for (const f of files.slice(0, 5)) {
-      if (f.size > MAX_FILE) {
-        setFileError(`${f.name} is over 25 MB.`);
-        continue;
-      }
-      setSending({ name: f.name || "Picture", pct: 0 });
-      try {
-        await uploadFile(code, token, f, (pct) => setSending({ name: f.name || "Picture", pct }));
-      } catch (e) {
-        setFileError(e instanceof Error ? e.message : "Couldn't send that file.");
-      }
-    }
-    setSending(null);
-  };
-  const onPaste = (e: ClipboardEvent) => {
-    const files = [...e.clipboardData.files];
-    if (files.length) {
-      e.preventDefault();
-      sendFiles(files);
-    }
-  };
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    setDragging(false);
-    sendFiles([...e.dataTransfer.files]);
-  };
-  return (
-    <aside
-      className={`panel ${dragging ? "dropping" : ""}`}
-      aria-label="Chat"
-      onDragOver={(e) => {
-        if (token && e.dataTransfer.types.includes("Files")) {
-          e.preventDefault();
-          setDragging(true);
-        }
-      }}
-      onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
-      onDrop={onDrop}
-    >
-      <div className="panel-head">
-        <h2>Chat</h2>
-        <button className="icon-btn" onClick={onClose} aria-label="Close chat">
-          <X className="icon" />
-        </button>
-      </div>
-      <div className="panel-body" aria-live="polite">
-        {rs.chat.length === 0 && <p className="small muted">Messages and files are seen by everyone in the call. Messages disappear when it ends; the host keeps shared files for 30 days.</p>}
-        {rs.chat.map((m) => (
-          <div key={m.id} className={`msg ${m.pid === selfPid ? "mine" : ""}`}>
-            <div className="msg-who">
-              {m.pid === selfPid ? "You" : m.name} · {new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-            </div>
-            {m.file ? <Attachment file={m.file} /> : <div className="msg-text">{m.text}</div>}
-          </div>
-        ))}
-        <div ref={end} />
-      </div>
-      <div className="panel-foot chat-foot">
-        {sending && (
-          <div className="upload" role="status">
-            <span className="att-name">Sending {sending.name}</span>
-            <span className="small muted">{sending.pct}%</span>
-            <span className="upload-bar">
-              <span style={{ width: `${sending.pct}%` }} />
-            </span>
-          </div>
-        )}
-        {fileError && (
-          <div className="upload upload-error" role="alert">
-            <span className="grow">{fileError}</span>
-            <button className="icon-btn" onClick={() => setFileError("")} aria-label="Dismiss">
-              <X className="icon" />
-            </button>
-          </div>
-        )}
-        <form className="chat-form" onSubmit={submit}>
-          <input
-            ref={picker}
-            type="file"
-            accept={ACCEPT}
-            multiple
-            hidden
-            onChange={(e) => {
-              sendFiles([...(e.target.files ?? [])]);
-              e.target.value = "";
-            }}
-          />
-          <button type="button" className="icon-btn attach" onClick={() => picker.current?.click()} disabled={!token || !!sending} aria-label="Share a file or picture" title="Share a file or picture">
-            <Paperclip className="icon" />
-          </button>
-          <label htmlFor="chat-input" className="sr-only">
-            Message
-          </label>
-          <input id="chat-input" className="input" value={text} onChange={(e) => setText(e.target.value)} onPaste={onPaste} placeholder="Send a message" maxLength={2000} autoComplete="off" />
-          <button className="btn btn-primary btn-sm" type="submit" aria-label="Send" disabled={!text.trim()}>
-            <Send size={16} />
-          </button>
-        </form>
-      </div>
-      {dragging && <div className="drop-hint">Drop to share with everyone in the call</div>}
-    </aside>
-  );
-}
-
-function PeoplePanel({ rs, isHost, onClose }: { rs: RoomSocket; isHost: boolean; onClose: () => void }) {
-  const hands = rs.people.filter((p) => p.hand).sort((a, b) => a.hand - b.hand);
-  return (
-    <aside className="panel" aria-label="People">
-      <div className="panel-head">
-        <h2>People ({rs.people.length})</h2>
-        <button className="icon-btn" onClick={onClose} aria-label="Close people">
-          <X className="icon" />
-        </button>
-      </div>
-      <div className="panel-body">
-        {isHost && rs.lobby.length > 0 && (
-          <>
-            <div className="group-label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span>Waiting to join ({rs.lobby.length})</span>
-              {rs.lobby.length > 1 && (
-                <button className="btn btn-sm" onClick={() => rs.send({ t: "admitAll" })}>
-                  Let everyone in
-                </button>
-              )}
-            </div>
-            {rs.lobby.map((l) => (
-              <div className="person" key={l.pid}>
-                <span className="person-name">{l.name}</span>
-                <button className="btn btn-sm btn-primary" onClick={() => rs.send({ t: "admit", pid: l.pid })}>
-                  Let in
-                </button>
-                <button className="btn btn-sm btn-ghost" onClick={() => rs.send({ t: "deny", pid: l.pid })} aria-label={`Don't let ${l.name} in`}>
-                  <X size={16} />
-                </button>
-              </div>
-            ))}
-          </>
-        )}
-        {hands.length > 0 && (
-          <>
-            <div className="group-label">Hands raised</div>
-            {hands.map((p, i) => (
-              <div className="person" key={p.pid}>
-                <span className="badge badge-hand" aria-hidden="true">
-                  {i + 1}
-                </span>
-                <span className="person-name">{p.name}</span>
-                {isHost && (
-                  <button className="btn btn-sm btn-ghost" onClick={() => rs.send({ t: "lowerHand", pid: p.pid })}>
-                    Lower
-                  </button>
-                )}
-              </div>
-            ))}
-          </>
-        )}
-        <div className="group-label">In the call</div>
-        {rs.people.map((p) => (
-          <div className="person" key={p.pid}>
-            <span className="person-name">
-              {p.name}
-              {p.pid === rs.you?.pid ? " (you)" : ""}
-              {p.role === "host" ? <span className="chip" style={{ marginLeft: 6 }}>Host</span> : null}
-            </span>
-            {p.mic ? <Mic size={16} aria-label="Mic on" /> : <MicOff size={16} aria-label="Muted" className="muted" />}
-            {isHost && p.pid !== rs.you?.pid && (
-              <span className="person-actions">
-                <button className="icon-btn" onClick={() => rs.send({ t: "mute", pid: p.pid })} disabled={!p.mic} aria-label={`Mute ${p.name}`} title="Mute">
-                  <MicOff className="icon" />
-                </button>
-                {p.role !== "host" && (
-                  <button className="icon-btn" onClick={() => rs.send({ t: "remove", pid: p.pid })} aria-label={`Remove ${p.name}`} title="Remove">
-                    <UserMinus className="icon" />
-                  </button>
-                )}
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="panel-foot">
-        <CopyRoomLink code={rs.room?.code ?? ""} full />
-      </div>
-    </aside>
-  );
-}
-
-function CopyRoomLink({ code, full }: { code: string; full?: boolean }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      className={`btn btn-sm ${full ? "" : "btn-ghost"}`}
-      style={full ? { width: "100%" } : undefined}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(roomLink(code));
-          setDone(true);
-          setTimeout(() => setDone(false), 1800);
-        } catch {}
-      }}
-    >
-      {done ? <Check size={16} /> : <Copy size={16} />} {done ? "Copied" : full ? "Copy the invite link" : <span className="hide-sm">Invite</span>}
-    </button>
-  );
-}
-
-function SettingsPanel({ onClose }: { onClose: () => void }) {
-  return (
-    <aside className="panel" aria-label="Settings">
-      <div className="panel-head">
-        <h2>Audio and video</h2>
-        <button className="icon-btn" onClick={onClose} aria-label="Close settings">
-          <X className="icon" />
-        </button>
-      </div>
-      <div className="panel-body">
-        <div className="group-label">Devices</div>
-        <DeviceSelect kind="mic" />
-        <DeviceSelect kind="camera" />
-        <SpeakerSelect />
-        <div className="group-label">Effects</div>
-        <EffectToggles />
-      </div>
-      <div />
-    </aside>
   );
 }
 
@@ -579,7 +280,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const [localNotices, setLocalNotices] = useState<string[]>([]);
   const call = useCall({ mediaToken: rs.mediaToken, active, local, send: rs.send, rec: rs.rec, onNotice: notice });
   const remoteAudio = useRemoteAudio(active ? call.partyTracks : null, rs.people, rs.you?.pid);
-  const [panel, setPanel] = useState<null | "chat" | "people" | "settings">(null);
+  const [panel, setPanel] = useState<null | PanelKind>(null);
   const [menu, setMenu] = useState<null | "more" | "react" | "leave" | "captions">(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const startedAt = useRef(Date.now());
@@ -607,6 +308,56 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   useEffect(() => {
     document.title = `${rs.lobby.length && isHost ? `(${rs.lobby.length}) ` : ""}${rs.room?.title ?? seat.title} · Rondo`;
   }, [rs.lobby.length, isHost, rs.room?.title, seat.title]);
+
+  // Keyboard shortcuts while in the call. Ctrl/Cmd+D and +E match Google Meet, so habits carry over.
+  const keys = useRef({ handUp, panel, menu, camOn });
+  keys.current = { handUp, panel, menu, camOn };
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const mod = e.metaKey || e.ctrlKey;
+      const k = e.key.toLowerCase();
+      if (mod && !e.shiftKey && !e.altKey && k === "d") {
+        e.preventDefault();
+        local.mic.toggleBroadcasting();
+      } else if (mod && !e.shiftKey && !e.altKey && k === "e") {
+        e.preventDefault();
+        if (keys.current.camOn) local.camera.stopBroadcasting();
+        else local.camera.startBroadcasting();
+      } else if (mod && e.shiftKey && k === "h") {
+        e.preventDefault();
+        rs.send({ t: "hand", up: !keys.current.handUp });
+      } else if (mod && e.shiftKey && k === "c") {
+        e.preventDefault();
+        setPanel("chat");
+      } else if (e.key === "Escape") {
+        if (keys.current.menu) setMenu(null);
+        else if (keys.current.panel) setPanel(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, local, rs.send]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A knock for hosts when someone new is waiting.
+  const lobbyCount = useRef(rs.lobby.length);
+  useEffect(() => {
+    const before = lobbyCount.current;
+    lobbyCount.current = rs.lobby.length;
+    if (isHost && active && rs.lobby.length > before && knockSound$.value) playChime("knock");
+  }, [rs.lobby.length, isHost, active]);
+
+  // A soft tick for chat from others, only when the chat isn't in front of you.
+  const chatCount = useRef<number | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    const before = chatCount.current;
+    chatCount.current = rs.chat.length;
+    if (before === null || rs.chat.length <= before) return;
+    const fromOthers = rs.chat.slice(before).some((m) => m.pid !== rs.you?.pid);
+    if (fromOthers && chatSound$.value && (panel !== "chat" || document.hidden)) playChime("chat");
+  }, [rs.chat.length, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Stop camera, screen and pushing when the call is over for us.
   const over = left || ["ended", "removed", "denied", "rejected"].includes(rs.phase);
@@ -817,17 +568,21 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             </div>
           )}
         </div>
-        {panel === "chat" && <ChatPanel rs={rs} selfPid={rs.you?.pid ?? ""} code={room?.code ?? seat.code} token={rs.mediaToken} onClose={() => setPanel(null)} />}
-        {panel === "people" && <PeoplePanel rs={rs} isHost={isHost} onClose={() => setPanel(null)} />}
-        {panel === "settings" && <SettingsPanel onClose={() => setPanel(null)} />}
+        {panel && (
+          <PanelShell active={panel} onTab={setPanel} onClose={() => setPanel(null)} unread={rs.unread} people={rs.people.length} waiting={isHost ? rs.lobby.length : 0}>
+            {panel === "chat" && <ChatPane rs={rs} selfPid={rs.you?.pid ?? ""} code={room?.code ?? seat.code} token={rs.mediaToken} />}
+            {panel === "people" && <PeoplePane rs={rs} isHost={isHost} />}
+            {panel === "settings" && <SettingsPane local={local} rs={rs} isHost={isHost} />}
+          </PanelShell>
+        )}
       </div>
 
       <div className="controls-wrap">
       <nav className="controls" aria-label="Call controls">
-        <Ctl label={micOn ? "Mute microphone" : "Unmute microphone"} state={micOn ? undefined : "off"} pressed={!micOn} onClick={() => local.mic.toggleBroadcasting()}>
+        <Ctl label={micOn ? "Mute microphone" : "Unmute microphone"} keys={MOD === "Ctrl" ? "Control+D" : "Meta+D"} state={micOn ? undefined : "off"} pressed={!micOn} onClick={() => local.mic.toggleBroadcasting()}>
           {micOn ? <Mic className="icon" /> : <MicOff className="icon" />}
         </Ctl>
-        <Ctl label={camOn ? "Turn camera off" : "Turn camera on"} state={camOn ? undefined : "off"} pressed={!camOn} onClick={() => (camOn ? local.camera.stopBroadcasting() : local.camera.startBroadcasting())}>
+        <Ctl label={camOn ? "Turn camera off" : "Turn camera on"} keys={MOD === "Ctrl" ? "Control+E" : "Meta+E"} state={camOn ? undefined : "off"} pressed={!camOn} onClick={() => (camOn ? local.camera.stopBroadcasting() : local.camera.startBroadcasting())}>
           {camOn ? <Video className="icon" /> : <VideoOff className="icon" />}
         </Ctl>
         {canShare && (
@@ -923,7 +678,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
               </>
             )}
             <button onClick={() => (setPanel("settings"), setMenu(null))}>
-              <Video size={18} /> Audio and video settings
+              <Settings size={18} /> Settings
             </button>
           </div>
         )}
