@@ -1,6 +1,7 @@
 import type { PartyTracks } from "partytracks/client";
 import { useEffect, useRef, useState } from "react";
 import { of } from "rxjs";
+import { applySpeaker } from "../media/speaker";
 import type { PersonView } from "../room/types";
 
 // Pulls every other person's microphone (and screen audio) once, plays them, and shares the tracks so
@@ -38,6 +39,7 @@ export function useRemoteAudio(pt: PartyTracks | null, people: PersonView[], sel
       if (subs.current.has(k)) continue;
       const el = document.createElement("audio");
       el.autoplay = true;
+      applySpeaker(el);
       document.body.appendChild(el);
       els.current.set(k, el);
       const sub = pt.pull(of({ sessionId: w.sessionId, trackName: w.trackName, location: "remote" as const })).subscribe((track) => {
