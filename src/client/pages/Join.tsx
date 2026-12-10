@@ -7,6 +7,7 @@ import { Picker } from "../components/Picker";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { VideoEl } from "../components/Tile";
 import { blurSupported } from "../media/blur";
+import { mirror$ } from "../media/callPrefs";
 import { getLocal } from "../media/local";
 import { useSpeakers } from "../media/speaker";
 import { Call } from "./Call";
@@ -20,7 +21,7 @@ export function useObs<T>(obs$: Observable<T>, initial: T): T {
   return v;
 }
 
-function Switch({ id, checked, onChange, label }: { id: string; checked: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Switch({ id, checked, onChange, label }: { id: string; checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <label className="switch" htmlFor={id}>
       <input id={id} type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
@@ -32,13 +33,13 @@ function Switch({ id, checked, onChange, label }: { id: string; checked: boolean
 // Device names often repeat the same words ("Default - MacBook Pro Microphone (Built-in)"); keep them short.
 const deviceLabel = (d: MediaDeviceInfo, i: number, fallback: string) => (d.label || `${fallback} ${i + 1}`).replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, "");
 
-export function DeviceSelect({ kind }: { kind: "mic" | "camera" }) {
+export function DeviceSelect({ kind, always }: { kind: "mic" | "camera"; always?: boolean }) {
   const local = getLocal();
   const dev = kind === "mic" ? local.mic : local.camera;
   const devices = useObs(dev.devices$, [] as MediaDeviceInfo[]);
   const active = useObs(dev.activeDevice$, null as MediaDeviceInfo | null);
   const name = kind === "mic" ? "Microphone" : "Camera";
-  if (devices.length < 2) return null;
+  if (devices.length < (always ? 1 : 2)) return null;
   return (
     <Picker
       label={name}
@@ -92,11 +93,12 @@ function Preview() {
   const camTrack = useObs(local.camera.broadcastTrack$, null as MediaStreamTrack | null);
   const camError = useObs(local.camera.error$, null as Error | null);
   const micError = useObs(local.mic.error$, null as Error | null);
+  const mirror = useObs(mirror$, mirror$.value);
   const blocked = (e: Error | null) => !!e && /NotAllowed|Permission/i.test(e.name + e.message);
   return (
     <div>
       <div className="preview">
-        {camOn && camTrack ? <VideoEl track={camTrack} mirror /> : null}
+        {camOn && camTrack ? <VideoEl track={camTrack} mirror={mirror} /> : null}
         {!camOn && (
           <div className="preview-off">
             <span>Camera is off</span>
