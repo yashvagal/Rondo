@@ -5,6 +5,7 @@ import { hostEmail } from "./access";
 import { type CalEvent, calendarRoomCode, cleanFeedUrl, joinLabel, openUrl, sealUrl } from "./calendar";
 import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
 import { type Env, num } from "./env";
+import { authUrl, cleanClient, exchangeCode, googleEvents, loadClient, makeState, parseLink, readState, redirectUri, revoke, saveClient, sealLink } from "./google";
 import { isAdmin, isPrivateOwner, ownersFor, parseHosts } from "./hosts";
 import { mediaProxy } from "./proxy";
 import { ROOM_CODE_RE, callaRoomCode, newRoomCode, randomId, signToken, verifyToken } from "./tokens";
@@ -18,7 +19,7 @@ const json = (body: unknown, status = 200, headers?: HeadersInit) =>
 const err = (status: number, error: string, message?: string) => json({ error, message: message ?? error }, status);
 
 const cleanName = (v: unknown, fallback: string) => {
-  const s = typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 60) : "";
+  const s = typeof v === "string" ? v.replace(/[\x00-\x1f\x7f<>]/g, "").trim().slice(0, 60) : "";
   return s || fallback;
 };
 
@@ -143,6 +144,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       privateDomain: isPrivateOwner(email),
       callaLinked: (calla?.n ?? 0) > 0 || !!hookSeen,
       cairnLog: !!(env.CAIRN_API_KEY && env.CAIRN_MEETINGS_DB),
+      googleReady: !!(await loadClient(env)),
       usage: { state: usage.state, usedGb: +(usage.usedBytes / 1e9).toFixed(1), thresholds: usage.thresholds, exact: usage.actualBytes !== null },
     });
   }
@@ -171,6 +173,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   if (parts[2] === "calendar") return handleCalendar(request, env, parts, email, owners);
+  if (parts[2] === "google") return handleGoogle(request, env, url, parts, email, owners, admin);
 
   if (parts[2] === "rooms" && parts.length === 3) {
     if (method === "GET") {
@@ -244,6 +247,10 @@ const FEED_ERRORS: Record<string, string> = {
   not_a_calendar: "That address didn't return a calendar. Copy the secret address in iCal format.",
   too_large: "That calendar is too big to read (over 8 MB).",
   unreadable: "Couldn't read that calendar file.",
+  google_revoked: "Google access was removed. Disconnect, then connect Google Calendar again.",
+  google_client: "The Google setup in Rondo is wrong or was deleted. An admin can paste the Client ID and secret again.",
+  google_api_off: "The Google Calendar API is off in the Cloud project. Turn it on, then reload.",
+  google_unreachable: "Couldn't reach Google Calendar just now.",
 };
 const feedError = (code: string) =>
   FEED_ERRORS[code] ?? (code.startsWith("calendar_") ? "The calendar refused that address. Make sure it's the secret iCal address and that sharing it is allowed." : "Couldn't read the calendar.");
@@ -282,7 +289,13 @@ async function handleCalendar(request: Request, env: Env, parts: string[], email
   }
 
   if (parts.length === 3 && method === "DELETE") {
-    await env.DB.prepare("DELETE FROM calendar_feeds WHERE owner_email = ?").bind(email).run();
+    const owner = (new URL(request.url).searchParams.get("owner") || email).toLowerCase();
+    if (owner !== email && !owners.includes(owner)) return err(400, "bad_request");
+    const row = await env.DB.prepare("SELECT url_sealed FROM calendar_feeds WHERE owner_email = ?").bind(owner).first<{ url_sealed: string }>();
+    const opened = row ? await openUrl(env, row.url_sealed) : null;
+    const link = opened ? parseLink(opened) : null;
+    if (link) await revoke(link.refreshToken);
+    await env.DB.prepare("DELETE FROM calendar_feeds WHERE owner_email = ?").bind(owner).run();
     return json({ ok: true });
   }
 
@@ -294,10 +307,13 @@ async function handleCalendar(request: Request, env: Env, parts: string[], email
     const bookings = await upcomingFor(env, owners, now);
     const bookingStarts = bookings.map((b) => b.start_at);
     const events: Record<string, unknown>[] = [];
+    let client: Awaited<ReturnType<typeof loadClient>> | undefined;
     for (const f of feeds.results) {
       const url = await openUrl(env, f.url_sealed);
       if (!url) continue;
-      const r = await readFeed(env, f.owner_email, url);
+      const link = parseLink(url);
+      if (link && client === undefined) client = await loadClient(env);
+      const r = link ? (client ? await googleEvents(client, link, now - 86400_000, now + 8 * 86400_000) : { error: "google_client" }) : await readFeed(env, f.owner_email, url);
       if (r.error) {
         await env.DB.prepare("UPDATE calendar_feeds SET last_error = ? WHERE owner_email = ?").bind(r.error, f.owner_email).run();
         continue;
@@ -323,6 +339,84 @@ async function handleCalendar(request: Request, env: Env, parts: string[], email
       .bind(code, cleanName(body.title, "Meeting"), owner, Date.now())
       .run();
     return json({ code });
+  }
+
+  return err(404, "not_found");
+}
+
+// ---------- Google Calendar sign-in (see google.ts) ----------
+
+const G_COOKIE = "rondo_g";
+const GOOGLE_RETURN_ERRORS = new Set(["google_denied", "google_state", "google_client", "google_exchange", "google_scope", "google_unreachable", "google_not_ready"]);
+const backHome = (env: Env, q: string, clearCookie = true) =>
+  new Response(null, {
+    status: 302,
+    headers: { Location: `${env.PUBLIC_URL}/?${q}`, "Cache-Control": "no-store", ...(clearCookie ? { "Set-Cookie": `${G_COOKIE}=; Path=/api/host/google; HttpOnly; Secure; SameSite=Lax; Max-Age=0` } : {}) },
+  });
+const backWithError = (env: Env, code: string) => backHome(env, `calendar_error=${GOOGLE_RETURN_ERRORS.has(code) ? code : "google_exchange"}`);
+
+function cookieValue(request: Request, name: string): string | null {
+  for (const part of (request.headers.get("Cookie") || "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return v.join("=");
+  }
+  return null;
+}
+
+async function handleGoogle(request: Request, env: Env, url: URL, parts: string[], email: string, owners: string[], admin: boolean): Promise<Response> {
+  const method = request.method;
+
+  if (parts[3] === "setup") {
+    // Only admins paste the OAuth client. The secret is never sent back, only whether one is saved.
+    if (!admin) return err(403, "admins_only", "Ask Yash to set up Google sign-in.");
+    if (method === "GET") {
+      const c = await loadClient(env);
+      return json({ configured: !!c, clientId: c ? `${c.id.slice(0, 12)}...` : null, redirectUri: redirectUri(env) });
+    }
+    if (method === "PUT") {
+      const body = await readJson<{ clientId?: string; clientSecret?: string }>(request, 2048);
+      const c = cleanClient(body?.clientId, body?.clientSecret);
+      if (!c) return err(400, "bad_client", "That doesn't look like a Google Client ID and secret. The ID ends in .apps.googleusercontent.com.");
+      await saveClient(env, c);
+      return json({ ok: true });
+    }
+    return err(405, "method_not_allowed");
+  }
+
+  if (parts[3] === "start" && method === "GET") {
+    const client = await loadClient(env);
+    if (!client) return backWithError(env, "google_not_ready");
+    const nonce = randomId(24);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: authUrl(env, client, await makeState(env.TOKEN_SECRET, email, nonce)),
+        "Cache-Control": "no-store",
+        "Set-Cookie": `${G_COOKIE}=${nonce}; Path=/api/host/google; HttpOnly; Secure; SameSite=Lax; Max-Age=900`,
+      },
+    });
+  }
+
+  if (parts[3] === "callback" && method === "GET") {
+    const state = await readState(env.TOKEN_SECRET, url.searchParams.get("state"));
+    if (!state || state.e !== email || state.n !== cookieValue(request, G_COOKIE)) return backWithError(env, "google_state");
+    if (url.searchParams.get("error")) return backWithError(env, "google_denied");
+    const code = url.searchParams.get("code");
+    const client = await loadClient(env);
+    if (!code || code.length > 1024 || !client) return backWithError(env, client ? "google_exchange" : "google_not_ready");
+    const link = await exchangeCode(env, client, code);
+    if ("error" in link) return backWithError(env, link.error);
+    // File it under the Google account when that address is one of this host's, so a Curanostics calendar
+    // belongs to the Curanostics address (and stays out of Cairn) even if Yash signed in to Rondo with Gmail.
+    const owner = owners.includes(link.email) ? link.email : email;
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO calendar_feeds (owner_email, url_sealed, url_host, last_ok_at, last_error, updated_at) VALUES (?, ?, ?, ?, NULL, ?)
+       ON CONFLICT(owner_email) DO UPDATE SET url_sealed = excluded.url_sealed, url_host = excluded.url_host, last_ok_at = excluded.last_ok_at, last_error = NULL, updated_at = excluded.updated_at`,
+    )
+      .bind(owner, await sealLink(env, link), `Google Calendar (${link.email})`, now, now)
+      .run();
+    return backHome(env, "calendar=google");
   }
 
   return err(404, "not_found");
