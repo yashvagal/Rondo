@@ -8,6 +8,7 @@ import { num } from "./env";
 import { type TokenPayload, randomId, signToken } from "./tokens";
 import { addEstimate, clampReport, currentCap } from "./usage";
 import { type Speaker, decodePacket, downmixTo16k } from "./audio";
+import { logMeeting } from "./cairn";
 
 export interface TrackMeta {
   sessionId: string;
@@ -43,6 +44,8 @@ interface Meta {
   recording: null | { id: string; startedAt: number; by: string };
   transcript: boolean;
   endedAt?: number;
+  // The call in progress, for the Cairn meeting log: when the first person got in, who joined, whether it was recorded.
+  call?: { startedAt: number; names: string[]; recorded: boolean };
 }
 
 interface ChatMsg {
@@ -200,6 +203,11 @@ export class Room extends DurableObject<Env> {
 
   private async onAdmitted(ws: WebSocket, person: Person, issueMemberToken: boolean) {
     await this.ctx.storage.put(`admitted:${person.pid}`, true);
+    if (this.meta) {
+      this.meta.call ??= { startedAt: Date.now(), names: [], recorded: false };
+      if (!this.meta.call.names.includes(person.name) && this.meta.call.names.length < 30) this.meta.call.names.push(person.name);
+      await this.saveMeta();
+    }
     let memberToken: string | undefined;
     if (person.role !== "host" || issueMemberToken) {
       memberToken = await signToken(this.env.TOKEN_SECRET, {
@@ -491,6 +499,7 @@ export class Room extends DurableObject<Env> {
         await this.ctx.storage.deleteAlarm();
         await this.flush();
         await this.markActive(false);
+        await this.finishCall();
         return;
       }
     }
@@ -523,7 +532,28 @@ export class Room extends DurableObject<Env> {
       await this.saveTranscript();
       await this.flush();
       await this.markActive(false);
+      await this.finishCall();
     }
+  }
+
+  private async finishCall() {
+    const call = this.meta?.call;
+    if (!this.meta || !call) return;
+    this.meta.call = undefined;
+    await this.saveMeta();
+    const room = await this.env.DB.prepare("SELECT kind, created_by FROM rooms WHERE code = ?").bind(this.meta.code).first<{ kind: string; created_by: string | null }>();
+    this.ctx.waitUntil(
+      logMeeting(this.env, {
+        code: this.meta.code,
+        title: this.meta.title,
+        kind: room?.kind ?? "instant",
+        owner: room?.created_by ?? null,
+        startedAt: call.startedAt,
+        endedAt: Date.now(),
+        names: call.names,
+        recorded: call.recorded,
+      }),
+    );
   }
 
   // Usage reports are batched into one D1 write per minute per room.
@@ -553,6 +583,7 @@ export class Room extends DurableObject<Env> {
       .bind(id, this.meta!.code, this.meta!.title, by.name, now, now + days * 86400_000)
       .run();
     this.meta!.recording = { id, startedAt: now, by: by.name };
+    if (this.meta!.call) this.meta!.call.recorded = true;
     await this.saveMeta();
     for (const ws of this.ctx.getWebSockets("person")) {
       const p = (ws.deserializeAttachment() as Attachment | null)?.person;
