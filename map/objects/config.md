@@ -7,7 +7,7 @@
 | `REALTIME_APP_SECRET` | Realtime SFU app `800b8c1d0a294754730fd033155bac59` secret | API at app creation (never shown) |
 | `TURN_KEY_SECRET` | Realtime TURN key `956f9b1424c4544b78da499d9024196d` | API at key creation |
 | `TOKEN_SECRET` | HMAC key for room, upload, adapter and tap tokens | random, set by API |
-| `CF_ANALYTICS_TOKEN` | optional, Account Analytics Read; makes the cap exact | Yash, if he wants it |
+| `CF_ANALYTICS_TOKEN` | Account Analytics Read only; makes the usage meter exact (GraphQL Realtime egress) | API, Dec 9: account token "Rondo usage meter (read only)" (id 0b98977a...), never shown |
 | `CAIRN_API_KEY` | optional, Cairn Studiko workspace token (read and write); turns on the meeting log | Yash, in the Cloudflare dashboard |
 
 `HOST_EMAILS`: exact addresses are admins (Yash's four); `@domain` entries let everyone at that domain host
