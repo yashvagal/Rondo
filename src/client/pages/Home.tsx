@@ -243,7 +243,9 @@ function ConnectCalendar({ me, onDone }: { me: Me | null; onDone: () => void }) 
     );
   }
   return (
-    <form className="banner" style={{ display: "grid", gap: 10 }} onSubmit={save}>
+    // Two separate forms: the Google setup box must not sit inside the address form, or its Save button
+    // submits the page natively and reloads it.
+    <div className="banner" style={{ display: "grid", gap: 10 }}>
       <strong>Connect your calendar</strong>
       {me?.googleReady && (
         <div style={{ display: "grid", gap: 6 }}>
@@ -254,40 +256,42 @@ function ConnectCalendar({ me, onDone }: { me: Me | null; onDone: () => void }) 
         </div>
       )}
       {me?.admin && !me.googleReady && <GoogleSetup onDone={onDone} />}
-      <span className="small muted">{me?.googleReady ? "Or paste a private calendar address:" : "Paste a private calendar address:"}</span>
-      <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
-        <li>
-          Google Calendar: open calendar.google.com in a browser (on a phone, switch to the desktop site), then Settings, pick your calendar under Settings for my calendars, then Integrate calendar.
-          Copy <em>Secret address in iCal format</em>.
-        </li>
-        <li>Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link.</li>
-        <li>Paste it below. It works like a password: Rondo stores it encrypted and only shows which service it's from.</li>
-      </ol>
-      <label className="sr-only" htmlFor="feed-url">
-        Calendar address
-      </label>
-      <div className="home-form">
-        <input
-          id="feed-url"
-          className="input"
-          type="url"
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="https://calendar.google.com/calendar/ical/..."
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
-        <button className="btn btn-primary" type="submit" disabled={busy || !url.trim()}>
-          {busy ? "Checking..." : "Connect"}
-        </button>
-      </div>
-      {err && (
-        <span className="small" role="alert">
-          {err}
-        </span>
-      )}
-    </form>
+      <form style={{ display: "grid", gap: 10 }} onSubmit={save}>
+        <span className="small muted">{me?.googleReady ? "Or paste a private calendar address:" : "Paste a private calendar address:"}</span>
+        <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
+          <li>
+            Google Calendar: open calendar.google.com in a browser (on a phone, switch to the desktop site), then Settings, pick your calendar under Settings for my calendars, then Integrate calendar.
+            Copy <em>Secret address in iCal format</em>.
+          </li>
+          <li>Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link.</li>
+          <li>Paste it below. It works like a password: Rondo stores it encrypted and only shows which service it's from.</li>
+        </ol>
+        <label className="sr-only" htmlFor="feed-url">
+          Calendar address
+        </label>
+        <div className="home-form">
+          <input
+            id="feed-url"
+            className="input"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://calendar.google.com/calendar/ical/..."
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <button className="btn btn-primary" type="submit" disabled={busy || !url.trim()}>
+            {busy ? "Checking..." : "Connect"}
+          </button>
+        </div>
+        {err && (
+          <span className="small" role="alert">
+            {err}
+          </span>
+        )}
+      </form>
+    </div>
   );
 }
 
