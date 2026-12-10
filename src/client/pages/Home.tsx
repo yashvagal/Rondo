@@ -32,6 +32,17 @@ interface RecRow {
   bytes: number;
   transcript_key: string | null;
 }
+interface SharedFile {
+  id: string;
+  name: string;
+  mime: string;
+  bytes: number;
+  by: string;
+  roomTitle: string;
+  createdAt: number;
+  expiresAt: number;
+  url: string;
+}
 interface RecTrack {
   rec_id: string;
   pid: string;
@@ -339,6 +350,7 @@ export function Home() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [calItems, setCalItems] = useState<CalItem[] | null>(null);
   const [feeds, setFeeds] = useState<Feed[] | null>(null);
+  const [files, setFiles] = useState<SharedFile[]>([]);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -355,6 +367,9 @@ export function Home() {
       setRooms(r.rooms);
       setRecs(rc);
       setBookings(b.bookings);
+      api<{ files: SharedFile[] }>("/api/host/files")
+        .then((f) => setFiles(f.files))
+        .catch(() => setFiles([]));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't load your meetings.");
     }
@@ -425,6 +440,11 @@ export function Home() {
   const removeRec = async (id: string) => {
     if (!confirmDelete(id)) return;
     await api(`/api/host/recordings/${id}`, { method: "DELETE" }).catch(() => undefined);
+    load();
+  };
+  const removeFile = async (id: string) => {
+    if (!confirmDelete(`f-${id}`)) return;
+    await api(`/api/host/files/${id}`, { method: "DELETE" }).catch(() => undefined);
     load();
   };
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
@@ -623,7 +643,7 @@ export function Home() {
       </div>
       {me?.privateDomain && (
         <p className="banner" style={{ marginTop: 0 }}>
-          You're signed in with a Nightingale address, so these meetings stay out of Cairn. Don't record or caption calls about patient or study data: recordings are stored with Cloudflare and aren't covered by a BAA.
+          You're signed in with a Nightingale address, so these meetings stay out of Cairn. Don't record, caption or share files about patient or study data: recordings and shared files are stored with Cloudflare and aren't covered by a BAA.
         </p>
       )}
       <div className="list">
@@ -657,6 +677,35 @@ export function Home() {
           );
         })}
       </div>
+
+      {files.length > 0 && (
+        <>
+          <div className="section-head">
+            <h2>Files shared in chat</h2>
+            <span className="small muted">Kept 30 days</span>
+          </div>
+          <div className="list">
+            {files.map((f) => (
+              <div className="row" key={f.id}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="row-title">{f.name}</div>
+                  <div className="row-sub">
+                    {f.roomTitle} · {f.by} · {mb(f.bytes)} · removed {new Date(f.expiresAt).toLocaleDateString([], { month: "short", day: "numeric" })}
+                  </div>
+                </div>
+                <div className="row-actions">
+                  <a className="btn btn-sm" href={f.url} download={f.name}>
+                    <Download size={16} /> Download
+                  </a>
+                  <button className="btn btn-sm btn-ghost" onClick={() => removeFile(f.id)} aria-label={pendingDelete === `f-${f.id}` ? "Tap again to delete for good" : `Delete ${f.name}`}>
+                    <Trash2 size={16} /> {pendingDelete === `f-${f.id}` ? "Tap again to delete" : ""}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
