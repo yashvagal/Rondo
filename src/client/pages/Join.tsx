@@ -3,10 +3,12 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import type { Observable } from "rxjs";
 import { ApiError, type Seat, api, loadSeat, pref, saveSeat, setPref } from "../api";
 import { Brand } from "../components/Brand";
+import { Picker } from "../components/Picker";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { VideoEl } from "../components/Tile";
 import { blurSupported } from "../media/blur";
 import { getLocal } from "../media/local";
+import { useSpeakers } from "../media/speaker";
 import { Call } from "./Call";
 
 export function useObs<T>(obs$: Observable<T>, initial: T): T {
@@ -27,33 +29,34 @@ function Switch({ id, checked, onChange, label }: { id: string; checked: boolean
   );
 }
 
+// Device names often repeat the same words ("Default - MacBook Pro Microphone (Built-in)"); keep them short.
+const deviceLabel = (d: MediaDeviceInfo, i: number, fallback: string) => (d.label || `${fallback} ${i + 1}`).replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, "");
+
 export function DeviceSelect({ kind }: { kind: "mic" | "camera" }) {
   const local = getLocal();
   const dev = kind === "mic" ? local.mic : local.camera;
   const devices = useObs(dev.devices$, [] as MediaDeviceInfo[]);
   const active = useObs(dev.activeDevice$, null as MediaDeviceInfo | null);
-  const id = `dev-${kind}`;
+  const name = kind === "mic" ? "Microphone" : "Camera";
   if (devices.length < 2) return null;
   return (
-    <div className="field">
-      <label htmlFor={id}>{kind === "mic" ? "Microphone" : "Camera"}</label>
-      <select
-        id={id}
-        className="select"
-        value={active?.deviceId ?? ""}
-        onChange={(e) => {
-          const d = devices.find((x) => x.deviceId === e.target.value);
-          if (d) dev.setPreferredDevice(d);
-        }}
-      >
-        {devices.map((d, i) => (
-          <option key={d.deviceId || i} value={d.deviceId}>
-            {d.label || `${kind === "mic" ? "Microphone" : "Camera"} ${i + 1}`}
-          </option>
-        ))}
-      </select>
-    </div>
+    <Picker
+      label={name}
+      value={active?.deviceId ?? ""}
+      options={devices.map((d, i) => ({ id: d.deviceId, label: deviceLabel(d, i, name) }))}
+      onChange={(id) => {
+        const d = devices.find((x) => x.deviceId === id);
+        if (d) dev.setPreferredDevice(d);
+      }}
+    />
   );
+}
+
+export function SpeakerSelect() {
+  const { list, value, set } = useSpeakers();
+  if (list.length < 2) return null;
+  const options = list.map((d, i) => ({ id: d.deviceId === "default" ? "" : d.deviceId, label: deviceLabel(d, i, "Speaker") }));
+  return <Picker label="Speaker" value={value} options={options} onChange={set} />;
 }
 
 export function EffectToggles() {
@@ -137,8 +140,12 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
   useEffect(() => {
     if (seat) return;
     if (asHost) return;
-    api<{ title: string }>(`/api/guest/rooms/${code}`)
-      .then((r) => setTitle(r.title))
+    api<{ title: string; host?: boolean }>(`/api/guest/rooms/${code}`)
+      .then((r) => {
+        // Already signed in as a host who may run this meeting: go straight to the host page.
+        if (r.host) location.replace(`/h/${code}`);
+        else setTitle(r.title);
+      })
       .catch((e) => setMissing(e instanceof ApiError ? e.message : "This meeting couldn't be found."));
   }, [code, asHost, seat]);
 
@@ -204,6 +211,7 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
               <DeviceSelect kind="mic" />
               <DeviceSelect kind="camera" />
             </div>
+            <SpeakerSelect />
             <EffectToggles />
             {error && (
               <p className="banner banner-stop" role="alert" style={{ margin: 0 }}>
@@ -215,8 +223,7 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
             </button>
             {!asHost && (
               <p className="small muted" style={{ margin: 0 }}>
-                No account needed. Hosting this meeting?{" "}
-                <a href={`/h/${code}`}>Sign in as host</a>
+                No account needed.
               </p>
             )}
             {local && null}
