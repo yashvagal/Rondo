@@ -2,14 +2,17 @@
 
 1. **Host** opens `/` or `/h/<code>` (Cloudflare Access app "Rondo (hosts)"). The Worker re-checks the
    Access JWT (`hostEmail`, `src/worker/access.ts:45`) and `HOST_EMAILS`, then signs a host token
-   (`src/worker/index.ts:208`).
-2. **Guest** opens `/r/<code>` (Access bypass app). `POST /api/guest/rooms/<code>/knock` signs a guest
-   token (`src/worker/index.ts:99`). No account, no storage.
-3. Both connect `wss://.../ws/<code>?t=` (`src/worker/index.ts:568`). The Room DO puts guests in the
+   (`src/worker/index.ts:225`).
+2. **Guest** opens `/r/<code>` (Access bypass app). The page asks `GET /api/guest/rooms/<code>`, which
+   also says whether this browser already holds a valid host Access cookie for someone who may host the room
+   (`canHostHere`, `src/worker/index.ts:108`); if so the page moves to `/h/<code>`. Guests see only "Ask to
+   join" (no host sign-in link since Dec 10; Calla emails give organizers their own `/h/` link).
+   `POST /api/guest/rooms/<code>/knock` signs a guest token (`src/worker/index.ts:100`). No account, no storage.
+3. Both connect `wss://.../ws/<code>?t=` (`src/worker/index.ts:643`). The Room DO puts guests in the
    lobby until a host admits them (or the waiting room is off), then sends a member token.
 4. Media uses host or member tokens only (see [media](media.md)). Upload, adapter and tap tokens carry
    a `use` field and are refused everywhere else (`src/worker/tokens.ts:52`).
 5. Removed people are stored as `removed:<pid>` and can't come back on the same token.
-6. Host scope (`src/worker/hosts.ts`, `mayHost` in `src/worker/index.ts:426`): admins can host any room;
+6. Host scope (`src/worker/hosts.ts`, `mayHost` in `src/worker/index.ts:503`): admins can host any room;
    domain hosts can host only rooms they made and Calla rooms for bookings they organize. Each host's home
    lists only their own rooms, Calla bookings and recordings.

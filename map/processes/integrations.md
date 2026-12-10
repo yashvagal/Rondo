@@ -24,17 +24,22 @@
   Google address when it is one of the host's own (so Curanostics stays a private owner). Events are read
   live from the Calendar API (expanded occurrences; cancelled, declined, out-of-office and working-location
   entries dropped) and never stored. Disconnect revokes the token at Google.
+- **Files in call chat (Dec 10):** anyone let into the call (host or member token, then the Room DO's
+  `/allowed`) can share pictures, video, audio, PDFs, Office, text and zip files up to 25 MB each (60 files or
+  300 MB per room per day). The Worker stores the file (`src/worker/files.ts`), then posts it to the Room DO
+  (`/file`), which adds a chat message with a signed link. HTML, SVG and scripts are refused. Hosts see shared
+  files on the home page for 30 days. Private owners get a banner not to share patient or study data.
 - **Cairn meeting log:** when a call with 2+ people and 2+ minutes ends, the Room DO (`finishCall`,
-  `src/worker/room.ts:539`) posts a row to Cairn's "Rondo meetings" database (`src/worker/cairn.ts`):
+  `src/worker/room.ts:559`) posts a row to Cairn's "Rondo meetings" database (`src/worker/cairn.ts`):
   title, date, minutes, first names, kind, room code, recordings link. Never chat, captions or audio.
   Rooms owned by Nightingale or Curanostics addresses are never logged. Off until `CAIRN_API_KEY` is set.
 
 - **Calla Video:** Calla computes `callaRoomCode(bookingUid)` (`src/worker/tokens.ts:93`) and uses
   `https://rondo.studiko.app/r/<code>` as the meeting link. Guests get a virtual room; the host's first
   visit (via `/h/<code>`) makes the `rooms` row. Hosts can check a code at `/api/host/calla-code?uid=`.
-- **Minuet captions:** host gets a tap token (`src/worker/index.ts:217`). Minuet connects
+- **Minuet captions:** host gets a tap token (`src/worker/index.ts:234`). Minuet connects
   `wss://rondo.studiko.app/tap/<code>?t=`; the Room DO creates Realtime WebSocket adapters for each
-  person's mic (`ensureAdapters`, `src/worker/room.ts:616`), downsamples PCM to 16 kHz mono and sends
+  person's mic (`ensureAdapters`, `src/worker/room.ts:636`), downsamples PCM to 16 kHz mono and sends
   binary frames `[speaker index u16 LE][PCM s16le]` plus JSON `{t:"speakers"}`; Minuet sends back
-  `{t:"caption", pid|index, text, final}` (`onTapMessage`, line 692). Adapter audio is billed egress
+  `{t:"caption", pid|index, text, final}` (`onTapMessage`, line 712). Adapter audio is billed egress
   (about 690 MB per speaker-hour at the SFU) and only runs while a tap is connected and captions are on.
