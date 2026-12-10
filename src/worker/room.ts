@@ -9,6 +9,7 @@ import { type TokenPayload, randomId, signToken } from "./tokens";
 import { addEstimate, clampReport, currentCap } from "./usage";
 import { type Speaker, decodePacket, downmixTo16k } from "./audio";
 import { logMeeting } from "./cairn";
+import { type ChatGif, cleanGif, loadGiphyKey } from "./gifs";
 
 export interface TrackMeta {
   sessionId: string;
@@ -63,6 +64,7 @@ interface ChatMsg {
   text: string;
   at: number;
   file?: ChatFile;
+  gif?: ChatGif;
 }
 
 interface Caption {
@@ -242,7 +244,8 @@ export class Room extends DurableObject<Env> {
         exp: Math.floor(Date.now() / 1000) + 12 * 3600,
       });
     }
-    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat: this.chat.slice(-100), captions: this.captions.slice(-50) }));
+    const gifKey = await loadGiphyKey(this.env).catch(() => null);
+    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat: this.chat.slice(-100), captions: this.captions.slice(-50), gifKey }));
     if (this.meta?.recording) await this.sendRecToken(ws, person);
   }
 
@@ -386,6 +389,11 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "chat": {
+        if (msg.gif) {
+          const gif = cleanGif(msg.gif);
+          if (gif) await this.postChat({ id: randomId(10), pid: me.pid, name: me.name, text: "", at: Date.now(), gif });
+          return;
+        }
         const text = String(msg.text || "").trim().slice(0, 2000);
         if (!text) return;
         await this.postChat({ id: randomId(10), pid: me.pid, name: me.name, text, at: Date.now() });
