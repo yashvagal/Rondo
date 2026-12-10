@@ -19,6 +19,7 @@ interface Me {
   callaLinked: boolean;
   cairnLog: boolean;
   googleReady: boolean;
+  gifsReady: boolean;
   usage: { state: string; usedGb: number; thresholds: { warn: number; stopNew: number; halt: number }; exact: boolean };
 }
 interface RecRow {
@@ -148,6 +149,72 @@ function ConnectCalla() {
         <li>Your next booking or change shows up here within seconds. Earlier bookings appear once they change.</li>
       </ol>
     </div>
+  );
+}
+
+// Admins paste a GIPHY key once to turn on GIF search in call chat. The key is never shown again here.
+function GifSetup({ onDone }: { onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      await api("/api/host/gifs", { method: "PUT", json: { key } });
+      setKey("");
+      onDone();
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : "Couldn't save that.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open) {
+    return (
+      <div className="empty" style={{ display: "grid", gap: 10, justifyItems: "center" }}>
+        <span>Turn on GIF search in call chat with a free GIPHY key.</span>
+        <button className="btn btn-sm" onClick={() => setOpen(true)}>
+          <KeyRound size={16} /> Add GIPHY key
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form className="banner" onSubmit={save} style={{ display: "grid", gap: 10 }}>
+      <strong>Turn on GIF search (one time)</strong>
+      <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
+        <li>
+          Open{" "}
+          <a href="https://developers.giphy.com/dashboard/" target="_blank" rel="noopener noreferrer">
+            developers.giphy.com/dashboard
+          </a>{" "}
+          and sign in or make a free account.
+        </li>
+        <li>Tap Create an API Key, pick API (not SDK), name the app Rondo and choose the free key.</li>
+        <li>Copy the key and paste it here.</li>
+      </ol>
+      <label className="small" htmlFor="giphy-key">
+        GIPHY API key
+      </label>
+      <input id="giphy-key" className="input" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} />
+      <span className="small muted">People in a call can see this key in their browser; that's how GIPHY's free keys work. The free key allows 100 searches an hour for everyone together.</span>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn btn-primary" type="submit" disabled={busy || !key.trim()}>
+          {busy ? "Saving..." : "Save"}
+        </button>
+        <button className="btn btn-ghost" type="button" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+      {err && (
+        <span className="small" role="alert">
+          {err}
+        </span>
+      )}
+    </form>
   );
 }
 
@@ -546,6 +613,7 @@ export function Home() {
         {(bookings === null || calItems === null) && <div className="empty">Loading...</div>}
         {feeds && feeds.length === 0 && <ConnectCalendar me={me} onDone={load} />}
         {me?.admin && !me.callaLinked && <ConnectCalla />}
+        {me?.admin && me.gifsReady === false && <GifSetup onDone={load} />}
         {bookings && calItems && bookings.length + calItems.length === 0 && (feeds?.length || me?.callaLinked) ? <div className="empty">Nothing in the next 7 days.</div> : null}
         {bookings &&
           calItems &&
