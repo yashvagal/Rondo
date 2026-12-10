@@ -8,10 +8,11 @@ import { noiseSuppression } from "./noise";
 export type Local = ReturnType<typeof createLocal>;
 
 function createLocal() {
+  const camOnAtStart = pref("camOn", true);
   const mic = getMic({ broadcasting: pref("micOn", true), retainIdleTrack: true });
   const camera = getCamera({
-    broadcasting: pref("camOn", true),
-    activateSource: pref("camOn", true),
+    broadcasting: camOnAtStart,
+    activateSource: camOnAtStart,
     constraints: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } },
   });
   const screen = getScreenshare({ audio: true, video: { constraints: { frameRate: { ideal: 15, max: 30 } } } });
@@ -36,7 +37,15 @@ function createLocal() {
   mic.isBroadcasting$.subscribe((on) => setPref("micOn", on));
   camera.isBroadcasting$.subscribe((on) => setPref("camOn", on));
 
-  return { mic, camera, screen, blur$, noise$ };
+  // What the person asked for, as opposed to isBroadcasting$ (true only once frames flow). The join screen
+  // uses it to say "Starting camera..." instead of "Camera is off" while the camera warms up.
+  const camWant$ = new BehaviorSubject<boolean>(camOnAtStart);
+  const { startBroadcasting, stopBroadcasting, toggleBroadcasting } = camera;
+  camera.startBroadcasting = () => (camWant$.next(true), startBroadcasting());
+  camera.stopBroadcasting = () => (camWant$.next(false), stopBroadcasting());
+  camera.toggleBroadcasting = () => (camWant$.next(!camWant$.value), toggleBroadcasting());
+
+  return { mic, camera, screen, blur$, noise$, camWant$ };
 }
 
 let local: Local | null = null;
