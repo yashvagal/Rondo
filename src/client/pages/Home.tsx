@@ -18,6 +18,7 @@ interface Me {
   privateDomain: boolean;
   callaLinked: boolean;
   cairnLog: boolean;
+  googleReady: boolean;
   usage: { state: string; usedGb: number; thresholds: { warn: number; stopNew: number; halt: number }; exact: boolean };
 }
 interface RecRow {
@@ -139,7 +140,80 @@ function ConnectCalla() {
   );
 }
 
-function ConnectCalendar({ onDone }: { onDone: () => void }) {
+// Admins paste the Google OAuth client here once. The secret goes straight to Rondo and is never shown again.
+function GoogleSetup({ onDone }: { onDone: () => void }) {
+  const [info, setInfo] = useState<{ configured: boolean; clientId: string | null; redirectUri: string } | null>(null);
+  const [id, setId] = useState("");
+  const [secret, setSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    api<{ configured: boolean; clientId: string | null; redirectUri: string }>("/api/host/google/setup")
+      .then(setInfo)
+      .catch(() => setInfo(null));
+  }, []);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      await api("/api/host/google/setup", { method: "PUT", json: { clientId: id, clientSecret: secret } });
+      setId("");
+      setSecret("");
+      onDone();
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : "Couldn't save that.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!info) return null;
+  return (
+    <form onSubmit={save} style={{ display: "grid", gap: 8, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+      <strong>Set up Google sign-in (admins, one time)</strong>
+      <span className="small">
+        In Google Cloud, make a Web application client (audience Internal) with this redirect URI:{" "}
+        <code style={{ wordBreak: "break-all" }}>{info.redirectUri}</code>{" "}
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() =>
+            navigator.clipboard
+              .writeText(info.redirectUri)
+              .then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1800);
+              })
+              .catch(() => undefined)
+          }
+        >
+          {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copied" : "Copy"}
+        </button>
+      </span>
+      <label className="small" htmlFor="g-id">
+        Client ID
+      </label>
+      <input id="g-id" className="input" autoComplete="off" spellCheck={false} placeholder="1234-abc.apps.googleusercontent.com" value={id} onChange={(e) => setId(e.target.value)} />
+      <label className="small" htmlFor="g-secret">
+        Client secret
+      </label>
+      <input id="g-secret" className="input" type="password" autoComplete="new-password" spellCheck={false} value={secret} onChange={(e) => setSecret(e.target.value)} />
+      <div>
+        <button className="btn btn-primary" type="submit" disabled={busy || !id.trim() || !secret.trim()}>
+          {busy ? "Saving..." : "Save"}
+        </button>
+      </div>
+      {err && (
+        <span className="small" role="alert">
+          {err}
+        </span>
+      )}
+    </form>
+  );
+}
+
+function ConnectCalendar({ me, onDone }: { me: Me | null; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -171,6 +245,16 @@ function ConnectCalendar({ onDone }: { onDone: () => void }) {
   return (
     <form className="banner" style={{ display: "grid", gap: 10 }} onSubmit={save}>
       <strong>Connect your calendar</strong>
+      {me?.googleReady && (
+        <div style={{ display: "grid", gap: 6 }}>
+          <a className="btn btn-primary" href="/api/host/google/start" style={{ justifySelf: "start" }}>
+            <CalendarDays size={16} /> Connect Google Calendar
+          </a>
+          <span className="small muted">Read-only. Works for Curanostics accounts. You can remove it anytime in your Google account.</span>
+        </div>
+      )}
+      {me?.admin && !me.googleReady && <GoogleSetup onDone={onDone} />}
+      <span className="small muted">{me?.googleReady ? "Or paste a private calendar address:" : "Paste a private calendar address:"}</span>
       <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
         <li>
           Google Calendar: open calendar.google.com in a browser (on a phone, switch to the desktop site), then Settings, pick your calendar under Settings for my calendars, then Integrate calendar.
@@ -206,6 +290,16 @@ function ConnectCalendar({ onDone }: { onDone: () => void }) {
     </form>
   );
 }
+
+const GOOGLE_ERRORS: Record<string, string> = {
+  google_denied: "Google sign-in was cancelled, so nothing was connected.",
+  google_state: "That Google sign-in expired or came from another window. Try Connect Google Calendar again.",
+  google_client: "The Google setup in Rondo is wrong. An admin can paste the Client ID and secret again.",
+  google_scope: "Rondo needs to see your calendar. Try again and leave the calendar box ticked.",
+  google_not_ready: "Google sign-in isn't set up in Rondo yet.",
+  google_unreachable: "Couldn't reach Google. Try again.",
+  google_exchange: "Google didn't finish the sign-in. Try again.",
+};
 
 const mb = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(0.1, b / 1e6).toFixed(1)} MB`);
 
@@ -275,10 +369,19 @@ export function Home() {
     const r = await api<{ code: string }>("/api/host/calendar/room", { method: "POST", json: { owner: e.owner, id: e.id, title: e.title } });
     return r.code;
   };
-  const disconnectCalendar = async () => {
-    await api("/api/host/calendar", { method: "DELETE" }).catch(() => undefined);
+  const disconnectCalendar = async (owner: string) => {
+    await api(`/api/host/calendar?owner=${encodeURIComponent(owner)}`, { method: "DELETE" }).catch(() => undefined);
     load();
   };
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    const ok = q.get("calendar");
+    const bad = q.get("calendar_error");
+    if (!ok && !bad) return;
+    setNotice(ok === "google" ? "Google Calendar connected." : (GOOGLE_ERRORS[bad || ""] ?? GOOGLE_ERRORS.google_exchange));
+    history.replaceState(null, "", location.pathname + location.hash);
+  }, []);
 
   useEffect(() => {
     load();
@@ -400,18 +503,24 @@ export function Home() {
         <h2>Coming up</h2>
         <span className="small muted">Next 7 days</span>
       </div>
-      {feeds && feeds.length > 0 && (
-        <p className="small muted" style={{ margin: "-4px 0 10px" }}>
-          Calendar: {feeds.map((f) => f.host).join(", ")}
-          {feeds.some((f) => f.error) ? ` · ${feeds.find((f) => f.error)?.error}` : ""} ·{" "}
-          <button onClick={disconnectCalendar} style={{ background: "none", border: 0, padding: 0, color: "var(--accent-ink)", textDecoration: "underline", cursor: "pointer", font: "inherit" }}>
-            Disconnect
-          </button>
+      {notice && (
+        <p className="small" role="status" style={{ margin: "-4px 0 10px" }}>
+          {notice}
         </p>
       )}
+      {feeds &&
+        feeds.map((f) => (
+          <p key={f.owner} className="small muted" style={{ margin: "-4px 0 10px" }}>
+            Calendar: {f.host}
+            {f.error ? ` · ${f.error}` : ""} ·{" "}
+            <button onClick={() => disconnectCalendar(f.owner)} style={{ background: "none", border: 0, padding: 0, color: "var(--accent-ink)", textDecoration: "underline", cursor: "pointer", font: "inherit" }}>
+              Disconnect
+            </button>
+          </p>
+        ))}
       <div className="list">
         {(bookings === null || calItems === null) && <div className="empty">Loading...</div>}
-        {feeds && feeds.length === 0 && <ConnectCalendar onDone={load} />}
+        {feeds && feeds.length === 0 && <ConnectCalendar me={me} onDone={load} />}
         {me?.admin && !me.callaLinked && <ConnectCalla />}
         {bookings && calItems && bookings.length + calItems.length === 0 && (feeds?.length || me?.callaLinked) ? <div className="empty">Nothing in the next 7 days.</div> : null}
         {bookings &&
