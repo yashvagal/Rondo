@@ -1,10 +1,12 @@
 // Hosts sign in through Cloudflare Access. Access sits in front of the host pages, but the Worker checks
 // the signed Access JWT itself too, so a mistake in the Access setup can never open the host API.
 
+import { isHost, parseHosts } from "./hosts";
+
 export interface AccessEnv {
   ACCESS_TEAM_DOMAIN: string; // e.g. studiko.cloudflareaccess.com
   ACCESS_AUD: string; // the Access application's AUD tag
-  HOST_EMAILS: string; // comma separated allow list, checked after Access
+  HOST_EMAILS: string; // comma separated allow list (addresses and "@domain" entries), checked after Access
 }
 
 interface Jwk {
@@ -72,7 +74,6 @@ export async function hostEmail(request: Request, env: AccessEnv): Promise<strin
   if (!aud.includes(env.ACCESS_AUD)) return null;
   const email = (payload.email || "").toLowerCase();
   if (!email) return null;
-  const allowed = env.HOST_EMAILS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (allowed.length && !allowed.includes(email)) return null;
+  if (!isHost(parseHosts(env.HOST_EMAILS), email)) return null;
   return email;
 }

@@ -2,7 +2,9 @@
 // recording uploads, and the cron that enforces the usage cap and recording retention.
 
 import { hostEmail } from "./access";
+import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
 import { type Env, num } from "./env";
+import { isAdmin, isPrivateOwner, ownersFor, parseHosts } from "./hosts";
 import { mediaProxy } from "./proxy";
 import { ROOM_CODE_RE, callaRoomCode, newRoomCode, randomId, signToken, verifyToken } from "./tokens";
 import { checkUsage, computeUsage, currentCap } from "./usage";
@@ -34,28 +36,37 @@ interface RoomRow {
   code: string;
   title: string;
   kind: string;
+  created_by?: string | null;
   created_at: number;
   last_used_at: number | null;
   active: number;
 }
 
 async function getRoom(env: Env, code: string): Promise<RoomRow | null> {
-  return env.DB.prepare("SELECT code, title, kind, created_at, last_used_at, active FROM rooms WHERE code = ? AND archived = 0").bind(code).first<RoomRow>();
+  return env.DB.prepare("SELECT code, title, kind, created_by, created_at, last_used_at, active FROM rooms WHERE code = ? AND archived = 0").bind(code).first<RoomRow>();
 }
 
 // Calla rooms (c-xxxxxxxxxxxx) need no setup: Calla derives the code from the booking uid. Guests see a
 // virtual room (nothing is written for them, so random codes can't fill the database); the row is made
 // when a host opens it.
-const CALLA_VIRTUAL = (code: string): RoomRow => ({ code, title: "Calla meeting", kind: "calla", created_at: Date.now(), last_used_at: null, active: 0 });
+const CALLA_VIRTUAL = (code: string, title = "Calla meeting"): RoomRow => ({ code, title, kind: "calla", created_at: Date.now(), last_used_at: null, active: 0 });
 
 async function getRoomOrCalla(env: Env, code: string): Promise<RoomRow | null> {
-  return (await getRoom(env, code)) ?? (code.startsWith("c-") ? CALLA_VIRTUAL(code) : null);
+  const room = await getRoom(env, code);
+  if (room || !code.startsWith("c-")) return room;
+  const booking = await bookingForCode(env, code);
+  return CALLA_VIRTUAL(code, booking?.title);
 }
 
-async function getOrCreateCallaRoom(env: Env, code: string): Promise<RoomRow | null> {
+// A Calla room's row is made by the first host who opens it. It belongs to the booking's organizer when
+// Calla told us about the booking, otherwise to that host.
+async function getOrCreateCallaRoom(env: Env, code: string, email: string): Promise<RoomRow | null> {
   const existing = await getRoom(env, code);
   if (existing || !code.startsWith("c-")) return existing;
-  await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, 'Calla meeting', 'calla', 'calla', ?)").bind(code, Date.now()).run();
+  const booking = await bookingForCode(env, code);
+  await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'calla', ?, ?)")
+    .bind(code, booking?.title ?? "Calla meeting", booking?.organizer_email ?? email, Date.now())
+    .run();
   return getRoom(env, code);
 }
 
@@ -101,6 +112,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     return err(405, "method_not_allowed");
   }
 
+  // ---------- Calla webhook (signed by Calla, see calla.ts) ----------
+  if (url.pathname === "/api/calla/hook" && method === "POST") return handleCallaHook(request, env);
+
   // ---------- recording uploads (anyone in a recorded call, with an upload token) ----------
   if (parts[1] === "rec" && method === "POST" && parts.length === 4) {
     return handleRecUpload(request, env, url, parts[2], Number(parts[3]));
@@ -112,15 +126,54 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const devHost = env.DEV_HOST_EMAIL || null;
   const email = devHost ?? (await hostEmail(request, env));
   if (!email) return err(401, "sign_in", "Sign in as a host.");
+  const hosts = parseHosts(env.HOST_EMAILS);
+  const admin = isAdmin(hosts, email);
+  const owners = ownersFor(hosts, email);
+  const ownerMarks = owners.map(() => "?").join(", ");
 
   if (parts[2] === "me" && method === "GET") {
     const usage = await computeUsage(env);
-    return json({ email, usage: { state: usage.state, usedGb: +(usage.usedBytes / 1e9).toFixed(1), thresholds: usage.thresholds, exact: usage.actualBytes !== null } });
+    const calla = await env.DB.prepare(`SELECT COUNT(*) AS n FROM calla_bookings WHERE organizer_email IN (${ownerMarks})`).bind(...owners).first<{ n: number }>();
+    return json({
+      email,
+      admin,
+      privateDomain: isPrivateOwner(email),
+      callaLinked: (calla?.n ?? 0) > 0,
+      cairnLog: !!(env.CAIRN_API_KEY && env.CAIRN_MEETINGS_DB),
+      usage: { state: usage.state, usedGb: +(usage.usedBytes / 1e9).toFixed(1), thresholds: usage.thresholds, exact: usage.actualBytes !== null },
+    });
+  }
+
+  if (parts[2] === "calla" && parts[3] === "upcoming" && method === "GET") {
+    const rows = await upcomingFor(env, owners);
+    return json({
+      bookings: rows.map((r) => ({
+        uid: r.uid,
+        code: r.code,
+        title: r.title,
+        startAt: r.start_at,
+        endAt: r.end_at,
+        pending: r.status === "pending",
+        attendees: safeNames(r.attendees),
+        location: locationLabel(r.location, r.join_url, env.PUBLIC_URL),
+        joinUrl: r.join_url && !r.join_url.startsWith(env.PUBLIC_URL) ? r.join_url : null,
+      })),
+    });
+  }
+
+  if (parts[2] === "calla" && parts[3] === "hook" && method === "GET") {
+    // Only admins see the webhook secret; they paste it into Calla themselves.
+    if (!admin) return err(403, "admins_only", "Ask Yash to connect Calla.");
+    return json({ url: `${env.PUBLIC_URL}/api/calla/hook`, secret: await callaHookSecret(env), events: ["Booking created", "Booking rescheduled", "Booking cancelled", "Booking requested", "Booking rejected"] });
   }
 
   if (parts[2] === "rooms" && parts.length === 3) {
     if (method === "GET") {
-      const rows = await env.DB.prepare("SELECT code, title, kind, created_at, last_used_at, active FROM rooms WHERE archived = 0 ORDER BY COALESCE(last_used_at, created_at) DESC LIMIT 50").all<RoomRow>();
+      const rows = await env.DB.prepare(
+        `SELECT code, title, kind, created_at, last_used_at, active FROM rooms WHERE archived = 0 AND (created_by IN (${ownerMarks})${admin ? " OR created_by = 'calla'" : ""}) ORDER BY COALESCE(last_used_at, created_at) DESC LIMIT 50`,
+      )
+        .bind(...owners)
+        .all<RoomRow>();
       return json({ rooms: rows.results });
     }
     if (method === "POST") {
@@ -141,7 +194,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (parts[2] === "rooms" && parts[3] && ROOM_IN_PATH.test(parts[3])) {
     const code = parts[3];
     if (!ROOM_CODE_RE.test(code)) return err(404, "no_room");
-    const room = await getOrCreateCallaRoom(env, code);
+    if (!admin && !(await mayHost(env, code, owners))) return err(404, "no_room");
+    const room = await getOrCreateCallaRoom(env, code, email);
     if (!room) return err(404, "no_room");
     if (parts[4] === "token" && method === "POST") {
       const body = await readJson<{ name?: string }>(request);
@@ -166,7 +220,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     }
   }
 
-  if (parts[2] === "recordings") return handleRecordings(request, env, parts);
+  if (parts[2] === "recordings") return handleRecordings(request, env, parts, admin ? [...owners, "calla"] : owners);
 
   if (parts[2] === "calla-code" && method === "GET") {
     const uid = url.searchParams.get("uid") || "";
@@ -175,6 +229,35 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   return err(404, "not_found");
+}
+
+// A non-admin host may host their own rooms, and Calla rooms for bookings they organize.
+async function mayHost(env: Env, code: string, owners: string[]): Promise<boolean> {
+  const room = await getRoom(env, code);
+  if (room?.created_by && owners.includes(room.created_by)) return true;
+  if (!code.startsWith("c-")) return false;
+  const booking = await bookingForCode(env, code);
+  return !!booking && owners.includes(booking.organizer_email);
+}
+
+function safeNames(raw: string): string[] {
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 10) : [];
+  } catch {
+    return [];
+  }
+}
+
+function locationLabel(location: string | null, joinUrl: string | null, publicUrl: string): string {
+  if (joinUrl?.startsWith(publicUrl)) return "Rondo";
+  const l = (location || "").toLowerCase();
+  if (l.includes("google") || joinUrl?.includes("meet.google.com")) return "Google Meet";
+  if (l.includes("zoom") || joinUrl?.includes("zoom.us")) return "Zoom";
+  if (l.includes("daily")) return "Calla Video";
+  if (l.includes("phone")) return "Phone";
+  if (l.includes("inperson") || l.includes("address")) return "In person";
+  return joinUrl ? "Video link" : "No video link";
 }
 
 // ---------- recordings ----------
@@ -207,22 +290,27 @@ async function handleRecUpload(request: Request, env: Env, url: URL, recId: stri
   return json({ ok: true });
 }
 
-async function handleRecordings(request: Request, env: Env, parts: string[]): Promise<Response> {
+// Recordings are visible to the owners of the room they were made in.
+async function handleRecordings(request: Request, env: Env, parts: string[], owners: string[]): Promise<Response> {
   const method = request.method;
+  const marks = owners.map(() => "?").join(", ");
+  const mine = `room_code IN (SELECT code FROM rooms WHERE created_by IN (${marks}))`;
   if (parts.length === 3 && method === "GET") {
     const recs = await env.DB.prepare(
-      "SELECT id, room_code, title, started_by, started_at, ended_at, expires_at, bytes, transcript_key FROM recordings WHERE expires_at > ? ORDER BY started_at DESC LIMIT 100",
+      `SELECT id, room_code, title, started_by, started_at, ended_at, expires_at, bytes, transcript_key FROM recordings WHERE expires_at > ? AND ${mine} ORDER BY started_at DESC LIMIT 100`,
     )
-      .bind(Date.now())
+      .bind(Date.now(), ...owners)
       .all();
-    const tracks = await env.DB.prepare("SELECT rec_id, pid, name, parts, bytes, mime FROM recording_tracks WHERE rec_id IN (SELECT id FROM recordings WHERE expires_at > ?)")
-      .bind(Date.now())
+    const tracks = await env.DB.prepare(`SELECT rec_id, pid, name, parts, bytes, mime FROM recording_tracks WHERE rec_id IN (SELECT id FROM recordings WHERE expires_at > ? AND ${mine})`)
+      .bind(Date.now(), ...owners)
       .all();
     return json({ recordings: recs.results, tracks: tracks.results });
   }
   const id = parts[3];
   if (!id || !/^[a-z0-9-]{6,40}$/.test(id)) return err(404, "not_found");
-  const rec = await env.DB.prepare("SELECT id, title, transcript_key FROM recordings WHERE id = ?").bind(id).first<{ id: string; title: string; transcript_key: string | null }>();
+  const rec = await env.DB.prepare(`SELECT id, title, transcript_key FROM recordings WHERE id = ? AND ${mine}`)
+    .bind(id, ...owners)
+    .first<{ id: string; title: string; transcript_key: string | null }>();
   if (!rec) return err(404, "not_found");
 
   if (method === "DELETE" && parts.length === 4) {
@@ -360,6 +448,7 @@ export default {
       (async () => {
         await checkUsage(env);
         await expireRecordings(env);
+        await cleanupCalla(env);
       })(),
     );
   },

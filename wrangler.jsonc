@@ -28,7 +28,11 @@
     "CF_ACCOUNT_ID": "d622bb8a5c22083722c920754d2eef2c",
     "ACCESS_TEAM_DOMAIN": "jolly-art-4695.cloudflareaccess.com",
     "ACCESS_AUD": "8d5f2f98d75f840b480d740ce3770e59d2afb83f18ed3c9e7c5e797cdbf05432",
-    "HOST_EMAILS": "yashvagal@gmail.com,yash.vagal@gmail.com,yash@nightingalesolution.com,yash@curanostics.health",
+    // Exact addresses are admins (Yash); "@domain" lets everyone at that domain host their own meetings.
+    "HOST_EMAILS": "yashvagal@gmail.com,yash.vagal@gmail.com,yash@nightingalesolution.com,yash@curanostics.health,@nightingalesolution.com",
+    // Cairn meeting log: "Rondo meetings" database in the Studiko workspace. The token is the CAIRN_API_KEY secret.
+    "CAIRN_URL": "https://cairn.studiko.app",
+    "CAIRN_MEETINGS_DB": "e0bdf1d1-8c3e-48c0-9e2c-c3b177aae9ff",
     "CAP_WARN_GB": "500",
     "CAP_STOP_NEW_GB": "750",
     "CAP_HALT_GB": "900",
@@ -36,5 +40,5 @@
     "REC_RETENTION_DAYS": "30",
     "MAX_PEOPLE": "12"
   }
-  // Secrets (never in this file): REALTIME_APP_SECRET, TURN_KEY_SECRET, TOKEN_SECRET, optional CF_ANALYTICS_TOKEN.
+  // Secrets (never in this file): REALTIME_APP_SECRET, TURN_KEY_SECRET, TOKEN_SECRET, optional CF_ANALYTICS_TOKEN and CAIRN_API_KEY.
 }

@@ -24,6 +24,11 @@ export interface Env extends AccessEnv {
   REC_RETENTION_DAYS?: string;
   MAX_PEOPLE?: string;
   DEV_HOST_EMAIL?: string; // local wrangler dev only
+
+  // Cairn meeting log (optional): a Studiko workspace API token as a secret, and the "Rondo meetings" database id.
+  CAIRN_API_KEY?: string;
+  CAIRN_URL?: string;
+  CAIRN_MEETINGS_DB?: string;
 }
 
 export const num = (v: string | undefined, d: number) => {
