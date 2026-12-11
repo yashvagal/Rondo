@@ -2,7 +2,8 @@
 
 1. **Host** opens `/` or `/h/<code>` (Cloudflare Access app "Rondo (hosts)"). The Worker re-checks the
    Access JWT (`hostEmail`, `src/worker/access.ts:45`) and `HOST_EMAILS`, then signs a host token
-   (`src/worker/index.ts:247`).
+   (`src/worker/index.ts:247`). The page then swaps the address bar to the guest link `/r/<code>` (Dec 11),
+   so a link copied from the browser works for anyone; reloading `/r/` as a host goes back to `/h/` (step 2).
 2. **Guest** opens `/r/<code>` (Access bypass app). The page asks `GET /api/guest/rooms/<code>`, which
    also says whether this browser already holds a valid host Access cookie for someone who may host the room
    (`canHostHere`, `src/worker/index.ts:109`); if so the page moves to `/h/<code>`. Guests see only "Ask to
