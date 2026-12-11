@@ -159,6 +159,12 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
     document.title = title ? `${title} · Rondo` : "Rondo";
   }, [title]);
 
+  // Hosts see the guest link (/r/) in the address bar, so a link copied from the browser works for anyone.
+  // The host page (/h/) sits behind the Cloudflare sign-in. A host who reloads /r/ is sent back to /h/ above.
+  useEffect(() => {
+    if (asHost && location.pathname !== `/r/${code}`) history.replaceState(history.state, "", `/r/${code}${location.search}${location.hash}`);
+  }, [asHost, code]);
+
   if (seat) return <Call seat={seat} onLeave={() => setSeat(null)} local={local} />;
 
   if (missing) {
