@@ -37,7 +37,7 @@
   `cleanGif` only accepts https links on media*.giphy.com or i.giphy.com ending in .gif or .webp. Free key: 100
   searches an hour for everyone together. Tenor's API closed June 30, 2026, so GIPHY is the only option used.
 - **Cairn meeting log:** when a call with 2+ people and 2+ minutes ends, the Room DO (`finishCall`,
-  `src/worker/room.ts:567`) posts a row to Cairn's "Rondo meetings" database (`src/worker/cairn.ts`):
+  `src/worker/room.ts:574`) posts a row to Cairn's "Rondo meetings" database (`src/worker/cairn.ts`):
   title, date, minutes, first names, kind, room code, recordings link. Never chat, captions or audio.
   Rooms owned by Nightingale or Curanostics addresses are never logged. Off until `CAIRN_API_KEY` is set.
 
@@ -46,7 +46,7 @@
   visit (via `/h/<code>`) makes the `rooms` row. Hosts can check a code at `/api/host/calla-code?uid=`.
 - **Minuet captions:** host gets a tap token (`src/worker/index.ts:256`). Minuet connects
   `wss://rondo.studiko.app/tap/<code>?t=`; the Room DO creates Realtime WebSocket adapters for each
-  person's mic (`ensureAdapters`, `src/worker/room.ts:644`), downsamples PCM to 16 kHz mono and sends
+  person's mic (`ensureAdapters`, `src/worker/room.ts:651`), downsamples PCM to 16 kHz mono and sends
   binary frames `[speaker index u16 LE][PCM s16le]` plus JSON `{t:"speakers"}`; Minuet sends back
-  `{t:"caption", pid|index, text, final}` (`onTapMessage`, line 720). Adapter audio is billed egress
+  `{t:"caption", pid|index, text, final}` (`onTapMessage`, line 727). Adapter audio is billed egress
   (about 690 MB per speaker-hour at the SFU) and only runs while a tap is connected and captions are on.
