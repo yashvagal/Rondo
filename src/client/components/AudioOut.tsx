@@ -10,6 +10,18 @@ export function useRemoteAudio(pt: PartyTracks | null, people: PersonView[], sel
   const [tracks, setTracks] = useState<Record<string, MediaStreamTrack>>({});
   const subs = useRef(new Map<string, { unsubscribe(): void }>());
   const els = useRef(new Map<string, HTMLAudioElement>());
+  const owner = useRef<PartyTracks | null>(null);
+
+  const drop = (k: string) => {
+    subs.current.get(k)?.unsubscribe();
+    subs.current.delete(k);
+    const el = els.current.get(k);
+    if (el) {
+      el.srcObject = null;
+      el.remove();
+      els.current.delete(k);
+    }
+  };
 
   const wanted = new Map<string, { pid: string; sessionId: string; trackName: string }>();
   for (const p of people) {
@@ -22,19 +34,15 @@ export function useRemoteAudio(pt: PartyTracks | null, people: PersonView[], sel
   const key = [...wanted.keys()].sort().join("|");
 
   useEffect(() => {
-    if (!pt) return;
-    for (const [k, sub] of subs.current) {
-      if (!wanted.has(k)) {
-        sub.unsubscribe();
-        subs.current.delete(k);
-        const el = els.current.get(k);
-        if (el) {
-          el.srcObject = null;
-          el.remove();
-          els.current.delete(k);
-        }
-      }
+    // A new media session means every pull has to start again on it. Keeping the old pulls left us
+    // hearing nobody (and held the old connection open) after the call reconnected.
+    if (owner.current !== pt) {
+      for (const k of [...subs.current.keys()]) drop(k);
+      setTracks({});
+      owner.current = pt;
     }
+    if (!pt) return;
+    for (const k of [...subs.current.keys()]) if (!wanted.has(k)) drop(k);
     for (const [k, w] of wanted) {
       if (subs.current.has(k)) continue;
       const el = document.createElement("audio");

@@ -34,10 +34,17 @@ export function useCall(opts: {
   const [error, setError] = useState("");
   const sendRef = useRef(send);
   sendRef.current = send;
+  // The room hands out a fresh token on every reconnect. Keying the session on the token itself tore
+  // down and rebuilt the whole media connection each time, so video dropped for everyone; tokens last
+  // 12 hours, so the first one carries the call.
+  const tokenRef = useRef(mediaToken);
+  if (!tokenRef.current) tokenRef.current = mediaToken;
+  const hasToken = !!mediaToken;
 
   // One PartyTracks session per call, created once we're let in.
   useEffect(() => {
-    if (!mediaToken || !active) return;
+    const mediaToken = tokenRef.current;
+    if (!hasToken || !mediaToken || !active) return;
     let cancelled = false;
     let pt: PartyTracks | null = null;
     const subs: { unsubscribe(): void }[] = [];
@@ -101,7 +108,7 @@ export function useCall(opts: {
       setPartyTracks(null);
       setConnection("idle");
     };
-  }, [mediaToken, active, local]);
+  }, [hasToken, active, local]);
 
   // Recording: record our own microphone while the host has recording on. A Web Audio bridge keeps
   // one steady track for the recorder even when the mic is muted or switched.
