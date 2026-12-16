@@ -9,6 +9,11 @@ hibernation. Tags: `person`, `adapter`, `tap`.
 - Internal routes (Worker only): `/halt` (cap), `/allowed?pid=` (media proxy and file upload check), `/file`
   (post a stored chat file as a message, Dec 10), `/status`
   (`src/worker/room.ts:103`).
-- Messages: client switch at `src/worker/room.ts:354`; host-only actions from `case "admit"` (line 426)
-  to `case "end"` (line 518). Roles come only from signed tokens forwarded by the Worker.
-- Usage reports (`stats`) are clamped and flushed to D1 once a minute by `alarm()` (line 599).
+- Messages: client switch at `src/worker/room.ts:361`; host-only actions from `case "admit"` (line 433)
+  to `case "end"` (line 525). Roles come only from signed tokens forwarded by the Worker.
+- Usage reports (`stats`) are clamped and flushed to D1 once a minute by `alarm()` (line 606).
+- People list (`people()`, line 269, Dec 16): one entry per person, newest socket wins, closing sockets and
+  the one inside `webSocketClose` are skipped (`onGone`, line 551). Before this, people who left stayed on
+  screen as frozen tiles and a reconnect could show someone twice.
+- A reconnecting socket starts with no tracks; the browser sends its last `tracks` message again after
+  each `welcome` (`src/client/room/useRoomSocket.ts`).
