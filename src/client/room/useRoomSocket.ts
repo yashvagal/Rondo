@@ -54,6 +54,9 @@ export function useRoomSocket(seat: Seat): RoomSocket {
   const [mutedBy, setMutedBy] = useState<RoomSocket["mutedBy"]>(null);
   const [gifKey, setGifKey] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  // The room forgets a person's tracks when their socket drops, so the last list goes out again after
+  // every reconnect. Without it others lost our video and sound until we toggled something.
+  const lastTracks = useRef<string | null>(null);
   const seatRef = useRef(seat);
   const doneRef = useRef(false);
 
@@ -96,6 +99,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
             if (m.chat) setChat(m.chat);
             if (typeof m.gifKey === "string") setGifKey(m.gifKey);
             setPhase(m.you.admitted ? "in" : "lobby");
+            if (m.you.admitted && lastTracks.current && ws.readyState === 1) ws.send(lastTracks.current);
             break;
           case "lobby":
             setLobbyInfo({ hostHere: m.hostHere, title: m.title });
@@ -184,7 +188,9 @@ export function useRoomSocket(seat: Seat): RoomSocket {
 
   const send = useCallback((msg: Record<string, unknown>) => {
     const ws = wsRef.current;
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+    const text = JSON.stringify(msg);
+    if (msg.t === "tracks") lastTracks.current = text;
+    if (ws && ws.readyState === 1) ws.send(text);
   }, []);
 
   return {
