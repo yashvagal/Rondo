@@ -192,6 +192,7 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
         : await api<{ token: string; pid: string; name: string; title: string }>(`/api/guest/rooms/${code}/knock`, { method: "POST", json: { name: n } });
       const s: Seat = { code, token: r.token, pid: r.pid, name: r.name, host: asHost, title: r.title };
       saveSeat(s);
+      local.holdForHandover();
       setSeat(s);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401 && asHost) setError("Your host sign-in expired. Reload the page to sign in again.");
