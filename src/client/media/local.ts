@@ -1,15 +1,50 @@
 // The browser's own microphone, camera and screen, shared by the join screen and the call.
 import { getCamera, getMic, getScreenshare } from "partytracks/client";
-import { BehaviorSubject } from "rxjs";
+import { BehaviorSubject, type Observable } from "rxjs";
 import { pref, setPref } from "../api";
 import { backgroundBlur } from "./blur";
 import { noiseSuppression } from "./noise";
 
 export type Local = ReturnType<typeof createLocal>;
 
+interface Switchable {
+  startBroadcasting(): void;
+  stopBroadcasting(): void;
+  toggleBroadcasting(): void;
+  isSourceEnabled$: Observable<boolean>;
+}
+
+// Keeps what the person chose (want$) and saves it for next time. isBroadcasting$ is true only while
+// frames flow, so it reads false while a device warms up, after leaving a call and when a device fails;
+// saving that made the next meeting start muted with the camera off.
+function remember(dev: Switchable, want$: BehaviorSubject<boolean>, key: string) {
+  const { startBroadcasting, stopBroadcasting } = dev;
+  const apply = (on: boolean) => (on ? startBroadcasting() : stopBroadcasting());
+  const choose = (on: boolean) => {
+    want$.next(on);
+    setPref(key, on);
+    apply(on);
+  };
+  dev.startBroadcasting = () => choose(true);
+  dev.stopBroadcasting = () => choose(false);
+  dev.toggleBroadcasting = () => choose(!want$.value);
+  // A device that fails or is unplugged switches itself off; follow it so the next click turns it back on.
+  let enabled: boolean | null = null;
+  dev.isSourceEnabled$.subscribe((on) => {
+    if (enabled && !on) want$.next(false);
+    enabled = on;
+  });
+  // Off without changing the saved choice: leaving the call, or the host muting you.
+  return () => {
+    want$.next(false);
+    stopBroadcasting();
+  };
+}
+
 function createLocal() {
+  const micOnAtStart = pref("micOn", true);
   const camOnAtStart = pref("camOn", true);
-  const mic = getMic({ broadcasting: pref("micOn", true), retainIdleTrack: true });
+  const mic = getMic({ broadcasting: micOnAtStart, retainIdleTrack: true });
   const camera = getCamera({
     broadcasting: camOnAtStart,
     activateSource: camOnAtStart,
@@ -34,18 +69,27 @@ function createLocal() {
     if (!on && noiseOn) mic.removeTransform(noiseSuppression);
     noiseOn = on;
   });
-  mic.isBroadcasting$.subscribe((on) => setPref("micOn", on));
-  camera.isBroadcasting$.subscribe((on) => setPref("camOn", on));
 
-  // What the person asked for, as opposed to isBroadcasting$ (true only once frames flow). The join screen
-  // uses it to say "Starting camera..." instead of "Camera is off" while the camera warms up.
+  const micWant$ = new BehaviorSubject<boolean>(micOnAtStart);
   const camWant$ = new BehaviorSubject<boolean>(camOnAtStart);
-  const { startBroadcasting, stopBroadcasting, toggleBroadcasting } = camera;
-  camera.startBroadcasting = () => (camWant$.next(true), startBroadcasting());
-  camera.stopBroadcasting = () => (camWant$.next(false), stopBroadcasting());
-  camera.toggleBroadcasting = () => (camWant$.next(!camWant$.value), toggleBroadcasting());
+  const muteMic = remember(mic, micWant$, "micOn");
+  const stopCamera = remember(camera, camWant$, "camOn");
 
-  return { mic, camera, screen, blur$, noise$, camWant$ };
+  // Leaving the call: camera and screen off, saved choices untouched.
+  const release = () => {
+    screen.stopBroadcasting();
+    stopCamera();
+  };
+
+  // Joining swaps the preview for the call in one render: the preview lets go of the camera and mic
+  // before the call picks them up, so the camera switched off and on (a black flash and a flicker of the
+  // camera light). Holding them for a few seconds covers the handover.
+  const holdForHandover = (ms = 4000) => {
+    const subs = [mic.broadcastTrack$.subscribe(), camera.broadcastTrack$.subscribe()];
+    setTimeout(() => subs.forEach((s) => s.unsubscribe()), ms);
+  };
+
+  return { mic, camera, screen, blur$, noise$, micWant$, camWant$, muteMic, release, holdForHandover };
 }
 
 let local: Local | null = null;
