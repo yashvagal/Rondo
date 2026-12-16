@@ -263,13 +263,19 @@ export class Room extends DurableObject<Env> {
     ws.send(JSON.stringify({ t: "rec", id: this.meta.recording.id, recToken }));
   }
 
-  private people(): Person[] {
-    const out: Person[] = [];
+  // One entry per person. A socket that is closing still shows up here (inside webSocketClose too), so
+  // without skipping it people who left stayed on everyone's screen. After a reconnect the old socket can
+  // linger until the network notices it is dead, so the newest socket for a person wins.
+  private people(gone?: WebSocket): Person[] {
+    const byPid = new Map<string, Person>();
     for (const ws of this.ctx.getWebSockets("person")) {
-      const a = ws.deserializeAttachment() as Attachment | null;
-      if (a?.person) out.push(a.person);
+      if (ws === gone || ws.readyState > 1) continue;
+      const p = (ws.deserializeAttachment() as Attachment | null)?.person;
+      if (!p) continue;
+      const seen = byPid.get(p.pid);
+      if (!seen || p.joinedAt >= seen.joinedAt) byPid.set(p.pid, p);
     }
-    return out;
+    return [...byPid.values()];
   }
 
   private socketsFor(pid: string): WebSocket[] {
@@ -327,10 +333,11 @@ export class Room extends DurableObject<Env> {
     };
   }
 
-  private broadcastState() {
-    const people = this.people();
+  private broadcastState(gone?: WebSocket) {
+    const people = this.people(gone);
     currentCap(this.env).then((cap) => {
       for (const ws of this.ctx.getWebSockets("person")) {
+        if (ws === gone) continue;
         const p = (ws.deserializeAttachment() as Attachment | null)?.person;
         if (p) this.send(ws, this.stateFor(p, people, cap));
       }
@@ -549,11 +556,11 @@ export class Room extends DurableObject<Env> {
     }
     if (tags.includes("adapter")) return;
     const left = (ws.deserializeAttachment() as Attachment | null)?.person;
-    const remaining = this.people().filter((p) => p.pid !== left?.pid || this.socketsFor(p.pid).some((s) => s !== ws));
+    const remaining = this.people(ws);
     if (left && !remaining.some((p) => p.pid === left.pid)) {
       if (this.adapters.has(left.pid)) await this.closeAdapters([left.pid]);
     }
-    this.broadcastState();
+    this.broadcastState(ws);
     if (remaining.filter((p) => p.admitted).length === 0) {
       if (this.meta?.recording) await this.stopRecording();
       await this.closeAdapters();
