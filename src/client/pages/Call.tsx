@@ -300,7 +300,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
 
   useEffect(() => {
     if (rs.mutedBy) {
-      local.mic.stopBroadcasting();
+      local.muteMic();
       notice(`${rs.mutedBy.by} muted you. Unmute when you're ready to talk.`);
     }
   }, [rs.mutedBy, local, notice]);
@@ -310,8 +310,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   }, [rs.lobby.length, isHost, rs.room?.title, seat.title]);
 
   // Keyboard shortcuts while in the call. Ctrl/Cmd+D and +E match Google Meet, so habits carry over.
-  const keys = useRef({ handUp, panel, menu, camOn });
-  keys.current = { handUp, panel, menu, camOn };
+  const keys = useRef({ handUp, panel, menu });
+  keys.current = { handUp, panel, menu };
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -323,8 +323,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         local.mic.toggleBroadcasting();
       } else if (mod && !e.shiftKey && !e.altKey && k === "e") {
         e.preventDefault();
-        if (keys.current.camOn) local.camera.stopBroadcasting();
-        else local.camera.startBroadcasting();
+        local.camera.toggleBroadcasting();
       } else if (mod && e.shiftKey && k === "h") {
         e.preventDefault();
         rs.send({ t: "hand", up: !keys.current.handUp });
@@ -363,8 +362,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const over = left || ["ended", "removed", "denied", "rejected"].includes(rs.phase);
   useEffect(() => {
     if (!over) return;
-    local.screen.stopBroadcasting();
-    local.camera.stopBroadcasting();
+    local.release();
     clearSeat(seat.code);
   }, [over, local, seat.code]);
 
@@ -582,7 +580,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         <Ctl label={micOn ? "Mute microphone" : "Unmute microphone"} keys={MOD === "Ctrl" ? "Control+D" : "Meta+D"} state={micOn ? undefined : "off"} pressed={!micOn} onClick={() => local.mic.toggleBroadcasting()}>
           {micOn ? <Mic className="icon" /> : <MicOff className="icon" />}
         </Ctl>
-        <Ctl label={camOn ? "Turn camera off" : "Turn camera on"} keys={MOD === "Ctrl" ? "Control+E" : "Meta+E"} state={camOn ? undefined : "off"} pressed={!camOn} onClick={() => (camOn ? local.camera.stopBroadcasting() : local.camera.startBroadcasting())}>
+        <Ctl label={camOn ? "Turn camera off" : "Turn camera on"} keys={MOD === "Ctrl" ? "Control+E" : "Meta+E"} state={camOn ? undefined : "off"} pressed={!camOn} onClick={() => local.camera.toggleBroadcasting()}>
           {camOn ? <Video className="icon" /> : <VideoOff className="icon" />}
         </Ctl>
         {canShare && (
