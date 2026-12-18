@@ -37,5 +37,10 @@
   the speaker or screen, your view, the last caption and mic, camera, hand and leave; React renders it through a
   portal. It reuses video already pulled for the stage (`stageVideo$` in `Tile.tsx`) instead of pulling again.
   Other browsers float the main video. Chrome may open it when you switch tabs (`enterpictureinpicture`).
+- Drawing on a shared screen (Dec 18): `src/client/pages/Ink.tsx` puts a canvas over the screen when it is the
+  main item (not in Tiles mode) with a Draw button and a tool bar (pen, highlighter, arrow, box, text, laser,
+  eraser, colours, undo, clear, Save image as PNG on the device). Drawing math in `src/client/room/ink.ts`
+  (picture rect inside the box, line simplifying, eraser hits); laser dots skip React state (`laser$` in
+  `useRoomSocket.ts`). Room side: see objects/room-do.md.
 - Sounds (knock, chat tick, speaker test) are WAVs built in code (`src/client/media/chime.ts`) and follow the chosen speaker.
 - Shortcuts: Ctrl/Cmd+D mic, Ctrl/Cmd+E camera, Ctrl/Cmd+Shift+H hand, Ctrl/Cmd+Shift+C chat, Esc closes (`Call.tsx`). Full screen is in More.
