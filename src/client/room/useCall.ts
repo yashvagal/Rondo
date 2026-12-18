@@ -33,6 +33,7 @@ export function useCall(opts: {
   const [partyTracks, setPartyTracks] = useState<PartyTracks | null>(null);
   const [connection, setConnection] = useState<CallState["connection"]>("idle");
   const [error, setError] = useState("");
+  const [generation, setGeneration] = useState(0);
   const sendRef = useRef(send);
   sendRef.current = send;
   // The room hands out a fresh token on every reconnect. Keying the session on the token itself tore
@@ -62,7 +63,22 @@ export function useCall(opts: {
       if (cancelled) return;
       pt = new PartyTracks({ prefix: "/pt", headers: new Headers({ "X-Rondo-Token": mediaToken }), iceServers });
       setPartyTracks(pt);
-      subs.push(pt.peerConnectionState$.subscribe((s) => setConnection(s)));
+      // A Realtime session that isn't connected soon after it is made is closed by Cloudflare, and every
+      // later request on it fails (410). partytracks keeps retrying the dead session, so the call stayed
+      // blank both ways (seen Dec 18 when the laptop's camera was slow to start). If the connection isn't
+      // up for 20 seconds, start over with a fresh session.
+      let downSince = Date.now();
+      subs.push(
+        pt.peerConnectionState$.subscribe((s) => {
+          setConnection(s === "new" || s === "failed" ? "connecting" : s);
+          if (s === "connected") downSince = 0;
+          else if (!downSince) downSince = Date.now();
+        }),
+      );
+      const watchdog = window.setInterval(() => {
+        if (downSince && Date.now() - downSince > 20_000) setGeneration((g) => g + 1);
+      }, 5_000);
+      subs.push({ unsubscribe: () => clearInterval(watchdog) });
 
       const mic$ = pt.push(local.mic.broadcastTrack$);
       const cam$ = pt.push(local.camera.broadcastTrack$, { sendEncodings$: of(CAMERA_LAYERS) });
@@ -109,7 +125,7 @@ export function useCall(opts: {
       setPartyTracks(null);
       setConnection("idle");
     };
-  }, [hasToken, active, local]);
+  }, [hasToken, active, local, generation]);
 
   // Recording: record our own microphone while the host has recording on. A Web Audio bridge keeps
   // one steady track for the recorder even when the mic is muted or switched.
