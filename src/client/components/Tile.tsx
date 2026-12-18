@@ -1,4 +1,4 @@
-import { Hand, MicOff, MoreVertical, Pin, PinOff } from "lucide-react";
+import { Hand, MicOff, Pin, PinOff } from "lucide-react";
 import type { PartyTracks } from "partytracks/client";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { BehaviorSubject, of } from "rxjs";
@@ -27,6 +27,21 @@ export function usePulledVideo(pt: PartyTracks | null, meta: TrackMeta | undefin
     };
   }, [pt, key, simulcast]); // eslint-disable-line react-hooks/exhaustive-deps
   return track;
+}
+
+// Video already pulled for the stage, keyed "person:<pid>" or "screen:<pid>". The picture-in-picture
+// window shows these instead of pulling the same video a second time.
+export const stageVideo$ = new BehaviorSubject<Record<string, MediaStreamTrack>>({});
+
+export function useStageVideo(key: string, track: MediaStreamTrack | null) {
+  useEffect(() => {
+    if (!track) return;
+    stageVideo$.next({ ...stageVideo$.value, [key]: track });
+    return () => {
+      const { [key]: current, ...rest } = stageVideo$.value;
+      if (current === track) stageVideo$.next(rest);
+    };
+  }, [key, track]);
 }
 
 export function VideoEl({ track, mirror, contain }: { track: MediaStreamTrack | null; mirror?: boolean; contain?: boolean }) {
@@ -62,11 +77,12 @@ export function Tile(props: {
   onPin?: () => void;
   menu?: ReactNode;
   you?: boolean;
+  fill?: boolean;
 }) {
   const speaking = useSpeaking(props.audio, props.micOn && !props.screen);
   const label = `${props.name}${props.you ? " (you)" : ""}${props.screen ? "'s screen" : ""}`;
   return (
-    <div className={`tile ${speaking ? "speaking" : ""}`} aria-label={label}>
+    <div className={`tile ${speaking ? "speaking" : ""} ${props.you ? "you" : ""} ${props.screen ? "screen" : ""} ${props.fill ? "fill" : ""}`} aria-label={label}>
       {props.showVideo && props.video ? (
         <VideoEl track={props.video} mirror={props.mirror} contain={props.screen} />
       ) : (
@@ -100,5 +116,3 @@ export function Tile(props: {
     </div>
   );
 }
-
-export { MoreVertical };

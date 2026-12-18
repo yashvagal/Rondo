@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { type SpeakerState, nextSpeaker } from "../room/layout";
 import { wakeAudio } from "../media/wake";
 
 let ctx: AudioContext | null = null;
@@ -83,4 +84,58 @@ export function useLevel(track: MediaStreamTrack | null | undefined): number {
     };
   }, [track]);
   return level;
+}
+
+// Who is talking right now, from everyone's audio, with the hand-over rules in room/layout.
+export function useActiveSpeaker(tracks: Record<string, MediaStreamTrack | null | undefined>): string | null {
+  const [speaker, setSpeaker] = useState<string | null>(null);
+  // Kept across joins and leaves so the stage doesn't jump when the list of people changes.
+  const state = useRef<SpeakerState>({ current: null, candidate: null, since: 0 });
+  const key = Object.entries(tracks)
+    .map(([pid, t]) => `${pid}:${t?.id ?? ""}`)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    const ac = audioCtx();
+    const meters: { pid: string; analyser: AnalyserNode | null; source: MediaStreamAudioSourceNode | null }[] = [];
+    for (const [pid, track] of Object.entries(tracks)) {
+      if (!track || track.readyState === "ended") {
+        meters.push({ pid, analyser: null, source: null });
+        continue;
+      }
+      try {
+        const analyser = ac.createAnalyser();
+        analyser.fftSize = 512;
+        const source = ac.createMediaStreamSource(new MediaStream([track]));
+        source.connect(analyser);
+        meters.push({ pid, analyser, source });
+      } catch {
+        meters.push({ pid, analyser: null, source: null });
+      }
+    }
+    const buf = new Float32Array(512);
+    const t = window.setInterval(() => {
+      const levels: Record<string, number> = {};
+      for (const m of meters) {
+        if (!m.analyser) {
+          levels[m.pid] = 0;
+          continue;
+        }
+        m.analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        levels[m.pid] = Math.sqrt(sum / buf.length);
+      }
+      state.current = nextSpeaker(state.current, levels, Date.now());
+      setSpeaker(state.current.current);
+    }, 200);
+    return () => {
+      clearInterval(t);
+      for (const m of meters) {
+        m.source?.disconnect();
+        m.analyser?.disconnect();
+      }
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return speaker;
 }
