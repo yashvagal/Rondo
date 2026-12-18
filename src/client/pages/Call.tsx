@@ -43,7 +43,8 @@ import { type RoomSocket, useRoomSocket } from "../room/useRoomSocket";
 import type { PersonView } from "../room/types";
 import { AdjustView, Clock, Ctl, DeviceMenu, MeetingInfo, SplitCtl } from "./CallBar";
 import { ChatPane, MOD, type PanelKind, PanelShell, PeoplePane, SettingsPane } from "./CallPanels";
-import { useObs } from "./Join";
+import { InkLayer } from "./Ink";
+import { Switch, useObs } from "./Join";
 import { PipView, pipSupported, usePip } from "./Pip";
 import type { PartyTracks } from "partytracks/client";
 
@@ -74,7 +75,7 @@ function RemoteTile(props: {
   isHost: boolean;
   send: RoomSocket["send"];
   pinned: boolean;
-  onPin: () => void;
+  onPin?: () => void;
   fill?: boolean;
 }) {
   const { p, pt, screen } = props;
@@ -477,7 +478,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         isHost={isHost}
         send={rs.send}
         pinned={pinned === p.pid}
-        onPin={() => setPinned((x) => (x === p.pid ? null : p.pid))}
+        onPin={item.kind === "screen" ? undefined : () => setPinned((x) => (x === p.pid ? null : p.pid))}
         fill={fill}
       />
     );
@@ -515,6 +516,9 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
               <div className={`main ${shown.main?.kind === "screen" ? "is-screen" : ""}`}>
                 <div className="is-main" style={shown.main?.kind === "screen" ? undefined : { width: mainW, maxWidth: "100%" }}>
                   {shown.main && renderItem(shown.main, mainW, { main: true })}
+                  {shown.main?.kind === "screen" && sharer && (
+                    <InkLayer strokes={rs.ink} selfPid={selfPid ?? ""} canDraw={isHost || sharer.pid === selfPid || !!room?.ink} canModerate={isHost || sharer.pid === selfPid} send={rs.send} title={title} />
+                  )}
                 </div>
               </div>
               {shown.layout === "focus" && shown.strip.length > 0 && <div className="strip">{shown.strip.map((item) => renderItem(item, narrow ? 132 : 200))}</div>}
@@ -530,6 +534,10 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           {sharing && (
             <div className="present-pill" role="status">
               <MonitorUp size={16} aria-hidden="true" /> You're presenting to everyone
+              <span className="pill-switch">
+                Others can draw
+                <Switch id="ink-open" checked={!!room?.ink} onChange={(v) => rs.send({ t: "ink", op: "open", on: v })} label="Let others draw on your screen" />
+              </span>
               <button className="btn btn-sm btn-danger" onClick={() => local.screen.stopBroadcasting()}>
                 Stop presenting
               </button>
