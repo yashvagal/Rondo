@@ -1,61 +1,53 @@
 import {
   Captions,
   Check,
+  Circle,
   Copy,
+  DoorOpen,
   Hand,
+  Info,
+  LayoutGrid,
   Lock,
   LockOpen,
+  Maximize,
   MessageSquare,
   Mic,
   MicOff,
+  Minimize,
   MonitorUp,
-  MoreHorizontal,
+  MoreVertical,
   PhoneOff,
+  PictureInPicture2,
+  Settings,
+  ShieldCheck,
   Smile,
-  Sparkles,
   UserMinus,
   Users,
   Video,
   VideoOff,
-  Wand2,
-  Settings,
   X,
-  Circle,
-  DoorOpen,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { type Seat, api, clearSeat } from "../api";
 import { unlockAudio, useRemoteAudio } from "../components/AudioOut";
 import { BrandMark } from "../components/Brand";
-import { type Rid, Tile, usePulledVideo } from "../components/Tile";
-import { blurSupported } from "../media/blur";
-import { chatSound$, dataSaver$, knockSound$, mirror$ } from "../media/callPrefs";
+import { type Rid, Tile, usePulledVideo, useStageVideo } from "../components/Tile";
+import { useActiveSpeaker } from "../components/useAudioLevel";
+import { chatSound$, dataSaver$, knockSound$, mirror$, view$ } from "../media/callPrefs";
 import { playChime } from "../media/chime";
 import type { Local } from "../media/local";
+import { type StageItem, arrange, gridFor } from "../room/layout";
 import { useCall } from "../room/useCall";
 import { type RoomSocket, useRoomSocket } from "../room/useRoomSocket";
 import type { PersonView } from "../room/types";
-import { ChatPane, CopyRoomLink, MOD, type PanelKind, PanelShell, PeoplePane, SettingsPane } from "./CallPanels";
+import { AdjustView, Clock, Ctl, DeviceMenu, MeetingInfo, SplitCtl } from "./CallBar";
+import { ChatPane, MOD, type PanelKind, PanelShell, PeoplePane, SettingsPane } from "./CallPanels";
 import { useObs } from "./Join";
+import { PipView, pipSupported, usePip } from "./Pip";
 import type { PartyTracks } from "partytracks/client";
 
 const REACTIONS = ["👏", "😂", "❤️", "👍", "🎉", "😮", "🤔", "🙌"];
-
-function Ctl(props: { label: string; keys?: string; onClick: () => void; state?: "on" | "off"; children: ReactNode; count?: number; pressed?: boolean; className?: string }) {
-  return (
-    <button
-      className={`ctl ${props.state ?? ""} ${props.className ?? ""}`}
-      onClick={props.onClick}
-      aria-label={props.label}
-      aria-keyshortcuts={props.keys}
-      title={props.keys ? `${props.label} (${props.keys.replace("Meta", MOD).replace("Control", MOD)})` : props.label}
-      aria-pressed={props.pressed}
-    >
-      {props.children}
-      {props.count ? <span className="count">{props.count}</span> : null}
-    </button>
-  );
-}
 
 function useBox<T extends HTMLElement>() {
   const [box, setBox] = useState({ w: 800, h: 500 });
@@ -71,16 +63,6 @@ function useBox<T extends HTMLElement>() {
   return [ref, box] as const;
 }
 
-function gridFor(n: number, w: number, h: number, gap = 10) {
-  let best = { cols: 1, tileW: 0 };
-  for (let cols = 1; cols <= Math.min(n, 4); cols++) {
-    const rows = Math.ceil(n / cols);
-    const tileW = Math.min((w - gap * (cols - 1)) / cols, ((h - gap * (rows - 1)) / rows) * 1.6);
-    if (tileW > best.tileW) best = { cols, tileW };
-  }
-  return { cols: best.cols, tileW: Math.max(120, Math.floor(best.tileW)) };
-}
-
 const ridFor = (w: number): Rid => (w >= 560 ? "h" : w >= 260 ? "m" : "l");
 
 function RemoteTile(props: {
@@ -93,17 +75,19 @@ function RemoteTile(props: {
   send: RoomSocket["send"];
   pinned: boolean;
   onPin: () => void;
+  fill?: boolean;
 }) {
   const { p, pt, screen } = props;
   const meta = screen ? p.tracks.screen : p.tracks.cam;
   const saver = useObs(dataSaver$, dataSaver$.value);
   const video = usePulledVideo(pt, screen || p.cam ? meta : undefined, saver ? "l" : ridFor(props.width), !screen);
+  useStageVideo(`${screen ? "screen" : "person"}:${p.pid}`, video);
   const [menu, setMenu] = useState(false);
   const hostMenu =
     props.isHost && !screen ? (
       <span style={{ position: "relative", display: "inline-block" }}>
         <button className="icon-btn" style={{ background: "var(--overlay)", color: "var(--tile-text)" }} onClick={() => setMenu((m) => !m)} aria-label={`Host actions for ${p.name}`} aria-expanded={menu}>
-          <MoreHorizontal className="icon" />
+          <MoreVertical className="icon" />
         </button>
         {menu && (
           <div className="menu" style={{ bottom: "auto", top: 42, left: 0, transform: "none", minWidth: 200 }} onMouseLeave={() => setMenu(false)}>
@@ -137,11 +121,12 @@ function RemoteTile(props: {
       pinned={props.pinned}
       onPin={props.onPin}
       menu={hostMenu}
+      fill={props.fill}
     />
   );
 }
 
-function SelfTile(props: { local: Local; name: string; pid: string; hand: boolean; screen?: boolean }) {
+function SelfTile(props: { local: Local; name: string; pid: string; hand: boolean; screen?: boolean; fill?: boolean }) {
   const { local } = props;
   const camOn = useObs(local.camera.isBroadcasting$, false);
   const micOn = useObs(local.mic.isBroadcasting$, false);
@@ -149,6 +134,7 @@ function SelfTile(props: { local: Local; name: string; pid: string; hand: boolea
   const screen = useObs(local.screen.video.broadcastTrack$, null as MediaStreamTrack | null);
   const mic = useObs(local.mic.localMonitorTrack$, null as MediaStreamTrack | null);
   const mirror = useObs(mirror$, mirror$.value);
+  useStageVideo(`${props.screen ? "screen" : "person"}:${props.pid}`, props.screen ? screen : camOn ? cam : null);
   return (
     <Tile
       name={props.name}
@@ -161,6 +147,7 @@ function SelfTile(props: { local: Local; name: string; pid: string; hand: boolea
       hand={!props.screen && props.hand}
       mirror={!props.screen && mirror}
       screen={props.screen}
+      fill={props.fill}
     />
   );
 }
@@ -272,6 +259,8 @@ function Ended({ title, reason, startedAt, people, reactions, onRejoin }: { titl
   );
 }
 
+type Menu = "more" | "react" | "leave" | "captions" | "mic" | "camera" | "view" | "info" | "host";
+
 export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void; local: Local }) {
   const rs = useRoomSocket(seat);
   const [left, setLeft] = useState(false);
@@ -281,7 +270,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const call = useCall({ mediaToken: rs.mediaToken, active, local, send: rs.send, rec: rs.rec, onNotice: notice });
   const remoteAudio = useRemoteAudio(active ? call.partyTracks : null, rs.people, rs.you?.pid);
   const [panel, setPanel] = useState<null | PanelKind>(null);
-  const [menu, setMenu] = useState<null | "more" | "react" | "leave" | "captions">(null);
+  const [menu, setMenu] = useState<null | Menu>(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const startedAt = useRef(Date.now());
   const maxPeople = useRef(1);
@@ -289,8 +278,11 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const micOn = useObs(local.mic.isBroadcasting$, false);
   const camOn = useObs(local.camera.isBroadcasting$, false);
   const sharing = useObs(local.screen.video.isBroadcasting$, false);
-  const blur = useObs(local.blur$, local.blur$.value);
-  const noise = useObs(local.noise$, local.noise$.value);
+  const view = useObs(view$, view$.value);
+  const selfMicTrack = useObs(local.mic.localMonitorTrack$, null as MediaStreamTrack | null);
+  const speaker = useActiveSpeaker(active ? { ...remoteAudio, ...(rs.you && micOn ? { [rs.you.pid]: selfMicTrack } : {}) } : {});
+  const pip = usePip(notice);
+  const [fullscreen, setFullscreen] = useState(() => typeof document !== "undefined" && !!document.fullscreenElement);
   const [stageRef, box] = useBox<HTMLDivElement>();
   const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices && "getDisplayMedia" in navigator.mediaDevices;
   maxPeople.current = Math.max(maxPeople.current, rs.people.length);
@@ -339,6 +331,13 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
     return () => window.removeEventListener("keydown", onKey);
   }, [active, local, rs.send]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const on = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
+  const toggle = (m: Menu) => setMenu((x) => (x === m ? null : m));
+
   // A knock for hosts when someone new is waiting.
   const lobbyCount = useRef(rs.lobby.length);
   useEffect(() => {
@@ -370,6 +369,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const leave = () => {
     setLeft(true);
     setMenu(null);
+    pip.close();
   };
 
   if (left || rs.phase === "ended" || rs.phase === "removed") {
@@ -451,76 +451,88 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   }
 
   // ---------- in the call ----------
-  const screenSharer = rs.people.find((p) => p.tracks.screen);
-  const focus: null | { kind: "screen" | "person"; pid: string } = screenSharer
-    ? { kind: "screen", pid: screenSharer.pid }
-    : pinned && rs.people.some((p) => p.pid === pinned)
-      ? { kind: "person", pid: pinned }
-      : null;
-  const tiles = rs.people.filter((p) => !(focus?.kind === "person" && p.pid === focus.pid));
-  const filmH = 120;
-  const g = focus ? { cols: 0, tileW: 180 } : gridFor(Math.max(1, rs.people.length), box.w - 24, box.h - 12);
-  const focusW = focus ? Math.min(box.w - 24, (box.h - filmH - 20) * 1.6) : 0;
+  const selfPid = rs.you?.pid;
+  const shown = arrange(rs.people, { selfPid, pinned, speaker, view });
+  const sharer = rs.people.find((p) => p.tracks.screen);
+  const narrow = box.w < 700;
+  const stripW = narrow ? 0 : 212;
+  const g = gridFor(Math.max(1, shown.grid.length), box.w - 16, box.h - 16);
+  const mainW = shown.main ? Math.min(box.w - 16 - (shown.layout === "focus" ? stripW + 10 : 0), (box.h - 16 - (shown.layout === "focus" && narrow ? 110 : 0)) * 1.6) : 0;
+  const byPid = (pid: string) => rs.people.find((p) => p.pid === pid);
 
-  const renderPerson = (p: PersonView, width: number) =>
-    p.pid === rs.you?.pid ? (
-      <SelfTile key={p.pid} local={local} name={p.name} pid={p.pid} hand={!!p.hand} />
-    ) : (
+  const renderItem = (item: StageItem, width: number, opts: { main?: boolean } = {}) => {
+    const p = byPid(item.pid);
+    if (!p) return null;
+    const key = `${item.kind}:${p.pid}`;
+    const fill = opts.main && item.kind === "screen";
+    if (p.pid === selfPid) return <SelfTile key={key} local={local} name={p.name} pid={p.pid} hand={item.kind === "person" && !!p.hand} screen={item.kind === "screen"} fill={fill} />;
+    return (
       <RemoteTile
-        key={p.pid}
+        key={key}
         p={p}
         pt={call.partyTracks}
-        audio={remoteAudio[p.pid] ?? null}
+        audio={item.kind === "screen" ? null : (remoteAudio[p.pid] ?? null)}
         width={width}
+        screen={item.kind === "screen"}
         isHost={isHost}
         send={rs.send}
         pinned={pinned === p.pid}
         onPin={() => setPinned((x) => (x === p.pid ? null : p.pid))}
+        fill={fill}
       />
     );
-
-  const focusTile = () => {
-    if (!focus) return null;
-    const p = rs.people.find((x) => x.pid === focus.pid)!;
-    if (focus.kind === "screen") {
-      return p.pid === rs.you?.pid ? (
-        <SelfTile local={local} name={p.name} pid={p.pid} hand={false} screen />
-      ) : (
-        <RemoteTile p={p} pt={call.partyTracks} audio={null} width={focusW} screen isHost={isHost} send={rs.send} pinned={false} onPin={() => undefined} />
-      );
-    }
-    return renderPerson(p, focusW);
   };
+
+  // What the picture-in-picture window shows: the screen or speaker, never yourself while others are here.
+  const others = rs.people.filter((p) => p.pid !== selfPid);
+  const pipMain: StageItem | null =
+    shown.main && !(shown.main.kind === "person" && shown.main.pid === selfPid)
+      ? shown.main
+      : others.length
+        ? { kind: "person", pid: speaker && speaker !== selfPid && byPid(speaker) ? speaker : others[0].pid }
+        : null;
 
   const lobbyNames = new Set(rs.lobby.map((l) => l.name));
   const notices = [...rs.notices.filter((n) => !n.text.endsWith("is waiting to join.") || lobbyNames.has(n.text.replace(" is waiting to join.", ""))).map((n) => ({ key: `r${n.id}`, text: n.text, dismiss: () => rs.dismissNotice(n.id) })), ...localNotices.map((t, i) => ({ key: `l${i}`, text: t, dismiss: () => setLocalNotices((n) => n.filter((x) => x !== t)) }))];
   const room = rs.room;
+  const title = room?.title ?? seat.title;
+  const code = room?.code ?? seat.code;
+  const togglePanel = (k: PanelKind) => (setPanel((p) => (p === k ? null : k)), setMenu(null));
+  const toggleShare = () => (sharing ? local.screen.stopBroadcasting() : !sharer && local.screen.startBroadcasting());
+  const toggleFullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined);
+  const canFullscreen = typeof document !== "undefined" && !!document.fullscreenEnabled;
 
   return (
     <div className="call" onPointerDown={unlockAudio}>
-      <header className="call-top">
-        <div className="call-title">
-          <BrandMark />
-          <strong>{room?.title ?? seat.title}</strong>
-          {room?.recording && <span className="rec-dot">REC</span>}
-          {room?.locked && <Lock size={16} aria-label="Locked" />}
-          {call.connection === "connecting" || call.connection === "disconnected" ? <span className="chip">Reconnecting...</span> : null}
-        </div>
-        <CopyRoomLink code={room?.code ?? seat.code} />
-      </header>
-
       <div className="call-body">
-        <div className={`stage ${focus ? "has-focus" : ""}`} ref={stageRef}>
-          {focus ? (
-            <>
-              <div style={{ display: "grid", placeItems: "center", minHeight: 0 }}>
-                <div style={{ width: focusW, maxWidth: "100%" }}>{focusTile()}</div>
-              </div>
-              <div className="film">{tiles.map((p) => renderPerson(p, 180))}</div>
-            </>
-          ) : (
+        <div className={`stage layout-${shown.layout} ${narrow ? "narrow" : ""}`} ref={stageRef}>
+          {shown.layout === "grid" ? (
             <div className="grid" style={{ gridTemplateColumns: `repeat(${g.cols}, ${g.tileW}px)` }}>
-              {rs.people.map((p) => renderPerson(p, g.tileW))}
+              {shown.grid.map((item) => renderItem(item, g.tileW))}
+            </div>
+          ) : (
+            <>
+              <div className={`main ${shown.main?.kind === "screen" ? "is-screen" : ""}`}>
+                <div className="is-main" style={shown.main?.kind === "screen" ? undefined : { width: mainW, maxWidth: "100%" }}>
+                  {shown.main && renderItem(shown.main, mainW, { main: true })}
+                </div>
+              </div>
+              {shown.layout === "focus" && shown.strip.length > 0 && <div className="strip">{shown.strip.map((item) => renderItem(item, narrow ? 132 : 200))}</div>}
+            </>
+          )}
+
+          {shown.floatingSelf && me && (
+            <div className="self-float">
+              <SelfTile local={local} name={me.name} pid={me.pid} hand={!!me.hand} />
+            </div>
+          )}
+
+          {sharing && (
+            <div className="present-pill" role="status">
+              <MonitorUp size={16} aria-hidden="true" /> You're presenting to everyone
+              <button className="btn btn-sm btn-danger" onClick={() => local.screen.stopBroadcasting()}>
+                Stop presenting
+              </button>
             </div>
           )}
 
@@ -544,7 +556,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             </div>
           )}
 
-          {notices.length > 0 && (
+          {(notices.length > 0 || call.error) && (
             <div className="toasts" role="status">
               {notices.map((n) => (
                 <div className="toast" key={n.key}>
@@ -559,68 +571,82 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
                   </button>
                 </div>
               ))}
-            </div>
-          )}
-          {call.error && (
-            <div className="toasts">
-              <div className="toast">{call.error}</div>
+              {call.error && <div className="toast">{call.error}</div>}
             </div>
           )}
         </div>
         {panel && (
           <PanelShell active={panel} onTab={setPanel} onClose={() => setPanel(null)} unread={rs.unread} people={rs.people.length} waiting={isHost ? rs.lobby.length : 0}>
-            {panel === "chat" && <ChatPane rs={rs} selfPid={rs.you?.pid ?? ""} code={room?.code ?? seat.code} token={rs.mediaToken} />}
+            {panel === "chat" && <ChatPane rs={rs} selfPid={selfPid ?? ""} code={code} token={rs.mediaToken} />}
             {panel === "people" && <PeoplePane rs={rs} isHost={isHost} />}
             {panel === "settings" && <SettingsPane local={local} rs={rs} isHost={isHost} />}
           </PanelShell>
         )}
       </div>
 
-      <div className="controls-wrap">
-      <nav className="controls" aria-label="Call controls">
-        <Ctl label={micOn ? "Mute microphone" : "Unmute microphone"} keys={MOD === "Ctrl" ? "Control+D" : "Meta+D"} state={micOn ? undefined : "off"} pressed={!micOn} onClick={() => local.mic.toggleBroadcasting()}>
-          {micOn ? <Mic className="icon" /> : <MicOff className="icon" />}
-        </Ctl>
-        <Ctl label={camOn ? "Turn camera off" : "Turn camera on"} keys={MOD === "Ctrl" ? "Control+E" : "Meta+E"} state={camOn ? undefined : "off"} pressed={!camOn} onClick={() => local.camera.toggleBroadcasting()}>
-          {camOn ? <Video className="icon" /> : <VideoOff className="icon" />}
-        </Ctl>
-        {canShare && (
-          <Ctl
-            className="hide-sm"
-            label={sharing ? "Stop sharing your screen" : screenSharer ? `${screenSharer.name} is sharing` : "Share your screen"}
-            state={sharing ? "on" : undefined}
-            pressed={sharing}
-            onClick={() => (sharing ? local.screen.stopBroadcasting() : !screenSharer && local.screen.startBroadcasting())}
-          >
-            <MonitorUp className="icon" />
-          </Ctl>
-        )}
-        <Ctl className="hide-sm" label={handUp ? "Lower your hand" : "Raise your hand"} state={handUp ? "on" : undefined} pressed={handUp} onClick={() => rs.send({ t: "hand", up: !handUp })}>
-          <Hand className="icon" />
-        </Ctl>
-        <Ctl label="Reactions and raise hand" state={handUp ? "on" : undefined} onClick={() => setMenu((m) => (m === "react" ? null : "react"))} pressed={menu === "react"}>
-          <Smile className="icon" />
-        </Ctl>
-        <span className="ctl-sep" />
-        <Ctl label="Chat" state={panel === "chat" ? "on" : undefined} count={panel === "chat" ? 0 : rs.unread} onClick={() => setPanel((p) => (p === "chat" ? null : "chat"))}>
-          <MessageSquare className="icon" />
-        </Ctl>
-        <Ctl label="People" state={panel === "people" ? "on" : undefined} count={isHost ? rs.lobby.length : 0} onClick={() => setPanel((p) => (p === "people" ? null : "people"))}>
-          <Users className="icon" />
-        </Ctl>
-        <Ctl label="More options" onClick={() => setMenu((m) => (m === "more" ? null : "more"))} pressed={menu === "more"}>
-          <MoreHorizontal className="icon" />
-        </Ctl>
-        <Ctl label="Leave the call" className="leave" onClick={() => (isHost ? setMenu((m) => (m === "leave" ? null : "leave")) : leave())}>
-          <PhoneOff className="icon" />
-        </Ctl>
-      </nav>
+      <footer className="bar">
+        <div className="bar-left">
+          <Clock />
+          <span className="bar-dot" aria-hidden="true" />
+          <strong className="bar-title">{title}</strong>
+          {room?.recording && <span className="rec-dot">REC</span>}
+          {room?.locked && <Lock size={16} aria-label="Locked" />}
+          {call.connection === "connecting" || call.connection === "disconnected" ? <span className="chip">Reconnecting...</span> : null}
+        </div>
 
+        <nav className="controls" aria-label="Call controls">
+          <SplitCtl kind="mic" on={micOn} open={menu === "mic"} onMenu={() => toggle("mic")} onToggle={() => local.mic.toggleBroadcasting()} keys={MOD === "Ctrl" ? "Control+D" : "Meta+D"}>
+            {micOn ? <Mic className="icon" /> : <MicOff className="icon" />}
+          </SplitCtl>
+          <SplitCtl kind="camera" on={camOn} open={menu === "camera"} onMenu={() => toggle("camera")} onToggle={() => local.camera.toggleBroadcasting()} keys={MOD === "Ctrl" ? "Control+E" : "Meta+E"}>
+            {camOn ? <Video className="icon" /> : <VideoOff className="icon" />}
+          </SplitCtl>
+          {canShare && (
+            <Ctl className="hide-sm" label={sharing ? "Stop presenting" : sharer ? `${sharer.name} is presenting` : "Present your screen"} state={sharing ? "on" : undefined} pressed={sharing} onClick={toggleShare}>
+              <MonitorUp className="icon" />
+            </Ctl>
+          )}
+          <Ctl label="Reactions" onClick={() => toggle("react")} pressed={menu === "react"} expanded={menu === "react"}>
+            <Smile className="icon" />
+          </Ctl>
+          <Ctl className="hide-sm" label={handUp ? "Lower your hand" : "Raise your hand"} keys={MOD === "Ctrl" ? "Control+Shift+H" : "Meta+Shift+H"} state={handUp ? "on" : undefined} pressed={handUp} onClick={() => rs.send({ t: "hand", up: !handUp })}>
+            <Hand className="icon" />
+          </Ctl>
+          <Ctl className="show-sm" label="Chat" state={panel === "chat" ? "on" : undefined} count={panel === "chat" ? 0 : rs.unread} onClick={() => togglePanel("chat")}>
+            <MessageSquare className="icon" />
+          </Ctl>
+          <Ctl label="More options" onClick={() => toggle("more")} pressed={menu === "more"} expanded={menu === "more"}>
+            <MoreVertical className="icon" />
+          </Ctl>
+          <Ctl label="Leave the call" className="leave" onClick={() => (isHost ? toggle("leave") : leave())}>
+            <PhoneOff className="icon" />
+          </Ctl>
+        </nav>
+
+        <div className="bar-right">
+          <SideBtn label="Meeting details" on={menu === "info"} onClick={() => toggle("info")}>
+            <Info className="icon" />
+          </SideBtn>
+          <SideBtn label="People" on={panel === "people"} count={isHost ? rs.lobby.length : 0} onClick={() => togglePanel("people")}>
+            <Users className="icon" />
+            <span className="side-num">{rs.people.length}</span>
+          </SideBtn>
+          <SideBtn label="Chat" on={panel === "chat"} count={panel === "chat" ? 0 : rs.unread} onClick={() => togglePanel("chat")}>
+            <MessageSquare className="icon" />
+          </SideBtn>
+          {isHost && (
+            <SideBtn label="Host controls" on={menu === "host"} onClick={() => toggle("host")}>
+              <ShieldCheck className="icon" />
+            </SideBtn>
+          )}
+        </div>
+
+        {menu === "mic" && <DeviceMenu kind="mic" local={local} onSettings={() => (setPanel("settings"), setMenu(null))} />}
+        {menu === "camera" && <DeviceMenu kind="camera" local={local} onSettings={() => (setPanel("settings"), setMenu(null))} />}
+        {menu === "view" && <AdjustView onClose={() => setMenu(null)} />}
+        {menu === "info" && <MeetingInfo title={title} code={code} onClose={() => setMenu(null)} />}
         {menu === "react" && (
-          <div className="menu">
-            <button onClick={() => (rs.send({ t: "hand", up: !handUp }), setMenu(null))}>
-              <Hand size={18} /> {handUp ? "Lower your hand" : "Raise your hand"}
-            </button>
+          <div className="menu react-menu">
             <div className="react-bar">
               {REACTIONS.map((e) => (
                 <button key={e} onClick={() => rs.send({ t: "react", emoji: e })} aria-label={`React ${e}`}>
@@ -628,6 +654,9 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
                 </button>
               ))}
             </div>
+            <button className="show-sm" onClick={() => (rs.send({ t: "hand", up: !handUp }), setMenu(null))}>
+              <Hand size={18} /> {handUp ? "Lower your hand" : "Raise your hand"}
+            </button>
           </div>
         )}
         {menu === "leave" && (
@@ -641,47 +670,79 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           </div>
         )}
         {menu === "captions" && room && <CaptionsDialog code={room.code} on={room.transcript} send={rs.send} onClose={() => setMenu(null)} />}
+        {menu === "host" && isHost && room && (
+          <div className="menu right" role="menu" aria-label="Host controls">
+            <div className="menu-label">Host controls</div>
+            <button onClick={() => rs.send({ t: "waiting", on: !room.waiting })} role="menuitemcheckbox" aria-checked={room.waiting}>
+              <DoorOpen size={18} /> Waiting room <span className="menu-state">{room.waiting ? "On" : "Off"}</span>
+            </button>
+            <button onClick={() => rs.send({ t: "lock", on: !room.locked })} role="menuitemcheckbox" aria-checked={room.locked}>
+              {room.locked ? <LockOpen size={18} /> : <Lock size={18} />} {room.locked ? "Unlock meeting" : "Lock meeting"} <span className="menu-state">{room.locked ? "Locked" : ""}</span>
+            </button>
+            <button onClick={() => (rs.send({ t: "rec", on: !room.recording }), setMenu(null))}>
+              <Circle size={18} fill={room.recording ? "currentColor" : "none"} /> {room.recording ? "Stop recording" : "Record audio"}
+              <span className="menu-state">{room.recording ? "On" : ""}</span>
+            </button>
+            <button onClick={() => setMenu("captions")}>
+              <Captions size={18} /> Live captions (Minuet) <span className="menu-state">{room.transcript ? "On" : ""}</span>
+            </button>
+            <button onClick={() => (rs.send({ t: "muteAll" }), setMenu(null))} disabled={!rs.people.some((p) => p.mic && p.pid !== selfPid)}>
+              <MicOff size={18} /> Mute everyone else
+            </button>
+          </div>
+        )}
         {menu === "more" && (
           <div className="menu" role="menu">
-            {blurSupported() && (
-              <button onClick={() => local.blur$.next(!blur)} role="menuitemcheckbox" aria-checked={blur}>
-                <Wand2 size={18} /> Blur background <span className="menu-state">{blur ? "On" : "Off"}</span>
+            <button onClick={() => setMenu("view")}>
+              <LayoutGrid size={18} /> Adjust view <span className="menu-state">{view.mode === "auto" ? "Auto" : view.mode[0].toUpperCase() + view.mode.slice(1)}</span>
+            </button>
+            {canFullscreen && (
+              <button onClick={() => (toggleFullscreen(), setMenu(null))}>
+                {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />} {fullscreen ? "Exit full screen" : "Full screen"}
+              </button>
+            )}
+            {pipSupported() && (
+              <button onClick={() => (pip.win ? pip.close() : void pip.open(), setMenu(null))}>
+                <PictureInPicture2 size={18} /> {pip.win ? "Close picture-in-picture" : "Picture-in-picture"}
               </button>
             )}
             {canShare && (
-              <button className="show-sm" onClick={() => (sharing ? local.screen.stopBroadcasting() : !screenSharer && local.screen.startBroadcasting(), setMenu(null))}>
-                <MonitorUp size={18} /> {sharing ? "Stop sharing" : "Share your screen"}
+              <button className="show-sm" onClick={() => (toggleShare(), setMenu(null))}>
+                <MonitorUp size={18} /> {sharing ? "Stop presenting" : "Present your screen"}
               </button>
             )}
-            <button onClick={() => local.noise$.next(!noise)} role="menuitemcheckbox" aria-checked={noise}>
-              <Sparkles size={18} /> Reduce noise <span className="menu-state">{noise ? "On" : "Off"}</span>
+            <button className="show-sm" onClick={() => togglePanel("people")}>
+              <Users size={18} /> People <span className="menu-state">{isHost && rs.lobby.length ? `${rs.lobby.length} waiting` : rs.people.length}</span>
             </button>
-            {isHost && room && (
-              <>
-                <button onClick={() => (rs.send({ t: "rec", on: !room.recording }), setMenu(null))}>
-                  <Circle size={18} fill={room.recording ? "currentColor" : "none"} /> {room.recording ? "Stop recording" : "Record audio"}
-                  <span className="menu-state">{room.recording ? "On" : ""}</span>
-                </button>
-                <button onClick={() => setMenu("captions")}>
-                  <Captions size={18} /> Live captions (Minuet) <span className="menu-state">{room.transcript ? "On" : ""}</span>
-                </button>
-                <button onClick={() => rs.send({ t: "lock", on: !room.locked })} role="menuitemcheckbox" aria-checked={room.locked}>
-                  {room.locked ? <LockOpen size={18} /> : <Lock size={18} />} {room.locked ? "Unlock meeting" : "Lock meeting"} <span className="menu-state">{room.locked ? "Locked" : ""}</span>
-                </button>
-                <button onClick={() => rs.send({ t: "waiting", on: !room.waiting })} role="menuitemcheckbox" aria-checked={room.waiting}>
-                  <DoorOpen size={18} /> Waiting room <span className="menu-state">{room.waiting ? "On" : "Off"}</span>
-                </button>
-                <button onClick={() => (rs.send({ t: "muteAll" }), setMenu(null))}>
-                  <MicOff size={18} /> Mute everyone else
-                </button>
-              </>
+            <button className="show-sm" onClick={() => setMenu("info")}>
+              <Info size={18} /> Meeting details
+            </button>
+            {isHost && (
+              <button className="show-sm" onClick={() => setMenu("host")}>
+                <ShieldCheck size={18} /> Host controls
+              </button>
             )}
             <button onClick={() => (setPanel("settings"), setMenu(null))}>
               <Settings size={18} /> Settings
             </button>
           </div>
         )}
-      </div>
+      </footer>
+
+      {pip.win &&
+        createPortal(
+          <PipView main={pipMain} people={rs.people} selfPid={selfPid ?? ""} local={local} captions={rs.captions} handUp={handUp} onHand={() => rs.send({ t: "hand", up: !handUp })} onLeave={() => (isHost ? (pip.close(), setMenu("leave")) : leave())} />,
+          pip.win.document.body,
+        )}
     </div>
+  );
+}
+
+function SideBtn(props: { label: string; on: boolean; count?: number; onClick: () => void; children: ReactNode }) {
+  return (
+    <button className={`side-btn ${props.on ? "on" : ""}`} onClick={props.onClick} aria-label={props.label} title={props.label} aria-pressed={props.on}>
+      {props.children}
+      {props.count ? <span className="count">{props.count > 99 ? "99+" : props.count}</span> : null}
+    </button>
   );
 }
