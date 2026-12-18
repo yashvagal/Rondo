@@ -11,6 +11,7 @@ import { type Speaker, decodePacket, downmixTo16k } from "./audio";
 import { logMeeting } from "./cairn";
 import { type ChatGif, cleanGif, loadGiphyKey } from "./gifs";
 import { MAX_STROKES, type Stroke, cleanLaser, cleanStroke, mayDraw, mayRemove } from "../shared/ink";
+import { type Allow, DEFAULT_ALLOW, allowNotices, cleanAllow, cleanNote } from "../shared/perms";
 
 export interface TrackMeta {
   sessionId: string;
@@ -29,6 +30,8 @@ interface Person {
   hand: number; // 0 or the time the hand went up
   tracks: { mic?: TrackMeta; cam?: TrackMeta; screen?: TrackMeta; screenAudio?: TrackMeta };
   lastStatsAt?: number;
+  cohost?: boolean; // made a host during this meeting (role is "host" too)
+  note?: string; // what someone waiting in the lobby told the host
 }
 
 type Kind = "person" | "adapter" | "tap";
@@ -48,6 +51,9 @@ interface Meta {
   endedAt?: number;
   // The call in progress, for the Cairn meeting log: when the first person got in, who joined, whether it was recorded.
   call?: { startedAt: number; names: string[]; recorded: boolean };
+  allow?: Allow; // what people who aren't hosts may do
+  spotlight?: string | null; // pid a host put on everyone's stage
+  cohosts?: string[]; // pids made co-hosts; they keep it if they reconnect
 }
 
 export interface ChatFile {
@@ -66,6 +72,8 @@ interface ChatMsg {
   at: number;
   file?: ChatFile;
   gif?: ChatGif;
+  to?: string; // a private message: only the sender and this person see it
+  toName?: string;
 }
 
 // Drawings on the screen being shared now. `for` names that share, so a new share starts clean.
@@ -129,6 +137,7 @@ export class Room extends DurableObject<Env> {
       const body = (await request.json().catch(() => null)) as { pid?: string; file?: ChatFile } | null;
       const p = this.people().find((x) => x.pid === body?.pid);
       if (!p || !p.admitted || !body?.file || this.meta?.endedAt) return new Response("not in call", { status: 409 });
+      if (p.role !== "host" && !this.allow().chat) return new Response("chat is off", { status: 403 });
       await this.postChat({ id: randomId(10), pid: p.pid, name: p.name, text: "", at: Date.now(), file: body.file });
       return new Response("ok");
     }
@@ -203,10 +212,12 @@ export class Room extends DurableObject<Env> {
     if (admitted && admittedCount >= maxPeople) return reject("full");
     if (!admitted && this.people().filter((p) => !p.admitted).length >= 20) return reject("lobby_full");
 
+    const cohost = tok.role !== "host" && admitted && !!this.meta.cohosts?.includes(tok.p);
     const person: Person = {
       pid: tok.p,
       name: (tok.n || "Guest").slice(0, 60),
-      role: tok.role === "host" ? "host" : admitted ? "member" : "guest",
+      role: tok.role === "host" || cohost ? "host" : admitted ? "member" : "guest",
+      cohost: cohost || undefined,
       admitted,
       joinedAt: Date.now(),
       mic: false,
@@ -230,7 +241,11 @@ export class Room extends DurableObject<Env> {
     this.chat.push(m);
     if (this.chat.length > 200) this.chat = this.chat.slice(-200);
     await this.ctx.storage.put("chat", this.chat);
-    this.broadcast({ t: "chat", msg: m });
+    this.broadcast({ t: "chat", msg: m }, (p) => p.admitted && (!m.to || p.pid === m.pid || p.pid === m.to));
+  }
+
+  private allow(): Allow {
+    return { ...DEFAULT_ALLOW, ...this.meta?.allow };
   }
 
   private you(p: Person) {
@@ -255,7 +270,8 @@ export class Room extends DurableObject<Env> {
       });
     }
     const gifKey = await loadGiphyKey(this.env).catch(() => null);
-    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat: this.chat.slice(-100), captions: this.captions.slice(-50), gifKey, ink: this.ink.strokes }));
+    const chat = this.chat.filter((m) => !m.to || m.pid === person.pid || m.to === person.pid).slice(-100);
+    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat, captions: this.captions.slice(-50), gifKey, ink: this.ink.strokes }));
     if (this.meta?.recording) await this.sendRecToken(ws, person);
   }
 
@@ -338,15 +354,21 @@ export class Room extends DurableObject<Env> {
         transcript: this.meta?.transcript,
         cap,
         ink: this.ink.open,
+        allow: this.allow(),
+        spotlight: this.meta?.spotlight ?? null,
       },
-      people: admitted.map((x) => ({ pid: x.pid, name: x.name, role: x.role, mic: x.mic, cam: x.cam, hand: x.hand, tracks: x.tracks })),
-      lobby: p.role === "host" ? people.filter((x) => !x.admitted).map((x) => ({ pid: x.pid, name: x.name, since: x.joinedAt })) : undefined,
+      people: admitted.map((x) => ({ pid: x.pid, name: x.name, role: x.role, cohost: x.cohost, mic: x.mic, cam: x.cam, hand: x.hand, tracks: x.tracks })),
+      lobby: p.role === "host" ? people.filter((x) => !x.admitted).map((x) => ({ pid: x.pid, name: x.name, since: x.joinedAt, note: x.note })) : undefined,
     };
   }
 
   private broadcastState(gone?: WebSocket) {
     const people = this.people(gone);
     this.followShare(people);
+    if (this.meta?.spotlight && !people.some((p) => p.admitted && p.pid === this.meta?.spotlight)) {
+      this.meta.spotlight = null;
+      this.saveMeta().catch(() => undefined);
+    }
     currentCap(this.env).then((cap) => {
       for (const ws of this.ctx.getWebSockets("person")) {
         if (ws === gone) continue;
@@ -448,7 +470,13 @@ export class Room extends DurableObject<Env> {
     const me = (ws.deserializeAttachment() as Attachment | null)?.person;
     if (!me) return;
     if (msg.t === "ping") return this.send(ws, { t: "pong" });
-    if (!me.admitted) return; // the lobby can only wait
+    if (!me.admitted) {
+      // The lobby can only wait, and leave a short note for the host.
+      if (msg.t !== "note") return;
+      this.update(ws, (p) => (p.note = cleanNote(msg.text) || undefined));
+      this.broadcastState();
+      return;
+    }
     const isHost = me.role === "host";
 
     switch (msg.t) {
@@ -461,6 +489,15 @@ export class Room extends DurableObject<Env> {
             clean[k] = { sessionId: v.sessionId, trackName: v.trackName, location: "remote" };
           }
         }
+        const allow = this.allow();
+        if (!isHost && !allow.share) {
+          delete clean.screen;
+          delete clean.screenAudio;
+        }
+        if (!isHost && !allow.unmute) {
+          delete clean.mic;
+          msg.mic = false;
+        }
         const before = me.tracks.mic?.trackName;
         this.update(ws, (p) => {
           p.tracks = clean;
@@ -472,14 +509,18 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "chat": {
+        if (!isHost && !this.allow().chat) return;
+        const to = typeof msg.to === "string" ? this.people().find((p) => p.admitted && p.pid === msg.to && p.pid !== me.pid) : undefined;
+        if (typeof msg.to === "string" && !to) return;
+        const priv = to ? { to: to.pid, toName: to.name } : {};
         if (msg.gif) {
           const gif = cleanGif(msg.gif);
-          if (gif) await this.postChat({ id: randomId(10), pid: me.pid, name: me.name, text: "", at: Date.now(), gif });
+          if (gif) await this.postChat({ id: randomId(10), pid: me.pid, name: me.name, text: "", at: Date.now(), gif, ...priv });
           return;
         }
         const text = String(msg.text || "").trim().slice(0, 2000);
         if (!text) return;
-        await this.postChat({ id: randomId(10), pid: me.pid, name: me.name, text, at: Date.now() });
+        await this.postChat({ id: randomId(10), pid: me.pid, name: me.name, text, at: Date.now(), ...priv });
         return;
       }
       case "hand": {
@@ -489,7 +530,7 @@ export class Room extends DurableObject<Env> {
       }
       case "react": {
         const emoji = String(msg.emoji || "");
-        if (!REACTIONS.includes(emoji)) return;
+        if (!REACTIONS.includes(emoji) || (!isHost && !this.allow().react)) return;
         this.broadcast({ t: "react", pid: me.pid, name: me.name, emoji });
         return;
       }
@@ -552,13 +593,78 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "remove": {
-        if (target === me.pid) return;
+        // Hosts can't remove each other; take a co-host's role away first.
+        if (target === me.pid || this.people().some((p) => p.pid === target && p.role === "host")) return;
         await this.ctx.storage.delete(`admitted:${target}`);
         await this.ctx.storage.put(`removed:${target}`, true);
         for (const sock of this.socketsFor(target)) {
           this.send(sock, { t: "removed", by: me.name });
           sock.close(4005, "removed");
         }
+        this.broadcastState();
+        return;
+      }
+      case "lowerAll": {
+        for (const sock of this.ctx.getWebSockets("person")) this.update(sock, (p) => (p.hand = 0));
+        this.broadcastState();
+        return;
+      }
+      case "askUnmute": {
+        for (const sock of this.socketsFor(target)) this.send(sock, { t: "askUnmute", by: me.name });
+        return;
+      }
+      case "spotlight": {
+        const on = typeof msg.pid === "string" && this.people().some((p) => p.admitted && p.pid === msg.pid);
+        this.meta!.spotlight = on ? target : null;
+        await this.saveMeta();
+        this.broadcastState();
+        return;
+      }
+      case "cohost": {
+        const p = this.people().find((x) => x.admitted && x.pid === target);
+        // Only people who joined as members can be made co-hosts, and only co-hosts can lose it.
+        if (!p || p.pid === me.pid || (msg.on ? p.role === "host" : !p.cohost)) return;
+        const list = new Set(this.meta!.cohosts ?? []);
+        if (msg.on) list.add(p.pid);
+        else list.delete(p.pid);
+        this.meta!.cohosts = [...list];
+        await this.saveMeta();
+        for (const sock of this.socketsFor(p.pid)) {
+          this.update(sock, (x) => {
+            x.role = msg.on ? "host" : "member";
+            x.cohost = msg.on ? true : undefined;
+          });
+          this.send(sock, { t: "notice", text: msg.on ? `${me.name} made you a co-host. You can now manage the meeting.` : `${me.name} removed you as a co-host.` });
+          this.send(sock, { t: "role", role: msg.on ? "host" : "member" });
+        }
+        this.broadcastState();
+        return;
+      }
+      case "allow": {
+        const before = this.allow();
+        const after = cleanAllow(msg.allow, before);
+        this.meta!.allow = after;
+        await this.saveMeta();
+        // Switching sharing or unmuting off takes effect at once for everyone who isn't a host.
+        for (const sock of this.ctx.getWebSockets("person")) {
+          const p = (sock.deserializeAttachment() as Attachment | null)?.person;
+          if (!p?.admitted || p.role === "host") continue;
+          if (before.unmute && !after.unmute && p.tracks.mic) {
+            this.update(sock, (x) => {
+              delete x.tracks.mic;
+              x.mic = false;
+            });
+            this.send(sock, { t: "muted", by: me.name });
+          }
+          if (before.share && !after.share && p.tracks.screen) {
+            this.update(sock, (x) => {
+              delete x.tracks.screen;
+              delete x.tracks.screenAudio;
+            });
+            this.send(sock, { t: "stopShare", by: me.name });
+          }
+        }
+        for (const text of allowNotices(before, after, me.name)) this.broadcast({ t: "notice", text }, (p) => p.admitted && p.role !== "host");
         this.broadcastState();
         return;
       }
