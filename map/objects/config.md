@@ -5,7 +5,7 @@
 | Name | What | Set by |
 |---|---|---|
 | `REALTIME_APP_SECRET` | Realtime SFU app `800b8c1d0a294754730fd033155bac59` secret | API at app creation (never shown) |
-| `TURN_KEY_SECRET` | Realtime TURN key `956f9b1424c4544b78da499d9024196d` | API at key creation |
+| `TURN_KEY_SECRET` | Realtime TURN key `bbf381c7917a53516b0a0ded0f08a31a` ("rondo-relay", Dec 18; the first key's stored secret was unusable, so calls had no relay until then) | API at key creation (never shown) |
 | `TOKEN_SECRET` | HMAC key for room, upload, adapter and tap tokens | random, set by API |
 | `CF_ANALYTICS_TOKEN` | Account Analytics Read only; makes the usage meter exact (GraphQL Realtime egress) | API, Dec 9: account token "Rondo usage meter (read only)" (id 0b98977a...), never shown |
 | `CAIRN_API_KEY` | optional, Cairn Studiko workspace token (read and write); turns on the meeting log | Yash, in the Cloudflare dashboard |
@@ -19,3 +19,6 @@ The Calla webhook secret is not stored: it is derived from `TOKEN_SECRET` (`call
 Limits (vars): `CAP_WARN_GB` 500, `CAP_STOP_NEW_GB` 750, `CAP_HALT_GB` 900 (code caps it at 950),
 `REC_MAX_GB` 8, `REC_RETENTION_DAYS` 30, `MAX_PEOPLE` 12. `DEV_HOST_EMAIL` is for local `wrangler dev`
 only and must never be set in Cloudflare (it bypasses the host check, `src/worker/index.ts:147`).
+
+Check the relay is on: `/pt/generate-ice-servers` (with a host or member token) must list `turn:` and `turns:`
+URLs with credentials and `Cache-Control: no-store`. A single `stun:` entry means the TURN branch fell back.

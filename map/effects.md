@@ -7,7 +7,7 @@
 | Access app "Rondo (hosts)" | `526dcff5`, rondo.studiko.app, policy "Rondo hosts - Yash" (4 addresses) | AUD in wrangler.jsonc |
 | Access app "Rondo guest links" | `e59e9dde`, bypass for /r, /api/guest, /api/rec, /api/files (Dec 10), /api/health, /ws, /pt, /adapter, /tap, /assets, /vendor, /favicon.svg | room tokens checked by the app |
 | Realtime SFU app | `800b8c1d0a294754730fd033155bac59` | |
-| Realtime TURN key | `956f9b1424c4544b78da499d9024196d` | |
+| Realtime TURN key | `bbf381c7917a53516b0a0ded0f08a31a` ("rondo-relay", Dec 18) | old key 956f9b14 and an empty 69a6adb9 deleted Dec 18 on Yash's yes |
 | D1 `rondo`, R2 `rondo-recordings` | same account | lifecycle rule `rondo-retention-35d` |
 | Postie D1 | `ops_reports` rows from host `rondo` | read by the status hub and Housekeeping tasks |
 | Calla (yashvagal/calla) | Rondo video location builds `/r/c-...` links | must match `callaRoomCode` |
