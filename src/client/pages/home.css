@@ -70,7 +70,8 @@
 .h-next-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .h-next .btn:not(.btn-primary) { background: transparent; color: var(--night-text); border-color: var(--night-line); }
 .h-next .btn:not(.btn-primary):hover { border-color: var(--night-muted); }
-.h-next .icon-btn { color: var(--night-text); border-color: var(--night-line); }
+.home .h-next .icon-btn { color: var(--night-text); border-color: var(--night-line); }
+.home .h-next .icon-btn:hover { border-color: var(--night-muted); }
 .h-next .chip { background: var(--night-line); color: var(--night-text); }
 
 .h-day h3 { margin: 10px 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
