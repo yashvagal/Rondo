@@ -1,8 +1,10 @@
-import { CalendarDays, Check, Copy, Download, ExternalLink, FileText, KeyRound, Link2, Trash2, Video } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { ApiError, api, roomLink } from "../api";
+import { CalendarDays, CalendarPlus, Check, Copy, Download, ExternalLink, FileText, KeyRound, Link2, Trash2, Video } from "lucide-react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError, api, avatarColor, initials, pref, roomLink, setPref } from "../api";
 import { Brand, Rings } from "../components/Brand";
 import { ThemeToggle } from "../components/ThemeToggle";
+import "./home.css";
+import { PERSONAL_TITLE, type WeekItem, addToCalendarUrl, firstName, greeting, groupByDay, nextUp, parseJoinCode, startsIn, todayLine, usageWord } from "./homeLogic";
 
 interface RoomRow {
   code: string;
@@ -85,19 +87,6 @@ interface Feed {
   lastOkAt: number | null;
   error: string | null;
 }
-type Upcoming = { kind: "calla"; b: Booking; at: number } | { kind: "cal"; e: CalItem; at: number };
-
-const slot = (start: number, end: number) => {
-  const s = new Date(start);
-  const now = new Date();
-  const tomorrow = new Date(now.getTime() + 86400_000);
-  const time = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (start <= now.getTime() && end > now.getTime()) return `Now, until ${time(new Date(end))}`;
-  const day =
-    s.toDateString() === now.toDateString() ? "Today" : s.toDateString() === tomorrow.toDateString() ? "Tomorrow" : s.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-  return `${day}, ${time(s)}`;
-};
-
 function ConnectCalla() {
   const [hook, setHook] = useState<{ url: string; secret: string; events: string[] } | null>(null);
   const [copied, setCopied] = useState<"" | "url" | "secret">("");
@@ -384,12 +373,14 @@ const GOOGLE_ERRORS: Record<string, string> = {
 };
 
 const mb = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(0.1, b / 1e6).toFixed(1)} MB`);
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const shortDate = (t: number) => new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
 
-function CopyLink({ code }: { code: string | (() => Promise<string>) }) {
+function CopyLink({ code, icon, label = "Copy link" }: { code: string | (() => Promise<string>); icon?: boolean; label?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
-      className="btn btn-sm"
+      className={icon ? "icon-btn" : "btn btn-sm"}
       onClick={async () => {
         try {
           if (typeof code === "string") await navigator.clipboard.writeText(roomLink(code));
@@ -402,13 +393,17 @@ function CopyLink({ code }: { code: string | (() => Promise<string>) }) {
           setTimeout(() => setDone(false), 1800);
         } catch {}
       }}
-      aria-label="Copy the guest link"
+      aria-label={done ? "Copied" : "Copy the guest link"}
+      title={icon ? (done ? "Copied" : "Copy the guest link") : undefined}
     >
       {done ? <Check size={16} /> : <Copy size={16} />}
-      <span className="hide-sm">{done ? "Copied" : "Copy link"}</span>
+      {!icon && <span>{done ? "Copied" : label}</span>}
     </button>
   );
 }
+
+type Item = WeekItem & ({ kind: "calla"; b: Booking } | { kind: "cal"; e: CalItem });
+type Tab = "recordings" | "transcripts" | "files";
 
 export function Home() {
   const [me, setMe] = useState<Me | null>(null);
@@ -421,6 +416,14 @@ export function Home() {
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [joinErr, setJoinErr] = useState("");
+  const [tab, setTab] = useState<Tab>("recordings");
+  const [allRooms, setAllRooms] = useState(false);
+  const [personal, setPersonal] = useState<string | null>(() => pref<string | null>("personalRoom", null));
+  const [now, setNow] = useState(() => Date.now());
+  const madePersonal = useRef(false);
+  const name = firstName(pref("name", ""));
 
   const load = useCallback(async () => {
     try {
@@ -473,9 +476,38 @@ export function Home() {
     load();
   }, [load]);
 
+  // The greeting, "starts in" and the Next up card follow the clock without a reload.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
   useEffect(() => {
     if (recs && location.hash === "#recordings") document.getElementById("recordings")?.scrollIntoView();
   }, [recs]);
+
+  // Each host gets one standing room whose link never changes. It is made the first time the home page loads.
+  useEffect(() => {
+    if (!rooms) return;
+    const found = rooms.find((r) => r.kind === "named" && r.title === PERSONAL_TITLE);
+    if (found) {
+      if (found.code !== personal) {
+        setPersonal(found.code);
+        setPref("personalRoom", found.code);
+      }
+      return;
+    }
+    // The list stops at 50 rooms, so a saved room that fell off the end is still trusted.
+    if (personal && rooms.length >= 50) return;
+    if (madePersonal.current) return;
+    madePersonal.current = true;
+    api<{ code: string }>("/api/host/rooms", { method: "POST", json: { kind: "named", title: PERSONAL_TITLE } })
+      .then((r) => {
+        setPersonal(r.code);
+        setPref("personalRoom", r.code);
+      })
+      .catch(() => setPersonal(null));
+  }, [rooms, personal]);
 
   const create = async (kind: "instant" | "named", t?: string) => {
     setBusy(true);
@@ -497,6 +529,23 @@ export function Home() {
   const onNamed = (e: FormEvent) => {
     e.preventDefault();
     if (title.trim()) create("named", title.trim());
+  };
+
+  const onJoin = (e: FormEvent) => {
+    e.preventDefault();
+    const code = parseJoinCode(joinCode);
+    if (!code) {
+      setJoinErr("That doesn't look like a Rondo code or link.");
+      return;
+    }
+    const mine = code === personal || rooms?.some((r) => r.code === code);
+    location.href = `/${mine ? "h" : "r"}/${code}`;
+  };
+
+  const laterLink = () => {
+    const input = document.getElementById("named-title");
+    input?.scrollIntoView({ block: "center", behavior: "smooth" });
+    input?.focus({ preventScroll: true });
   };
 
   const archive = async (code: string) => {
@@ -525,17 +574,87 @@ export function Home() {
     return false;
   };
 
+  const startCal = async (e: CalItem) => {
+    try {
+      location.href = `/h/${await calendarRoom(e)}`;
+    } catch {
+      setError("Couldn't open a room for that meeting. Try again.");
+    }
+  };
+
+  const items: Item[] = useMemo(
+    () => [
+      ...(bookings ?? []).map(
+        (b): Item => ({
+          kind: "calla",
+          b,
+          key: `b-${b.uid}`,
+          title: b.title,
+          startAt: b.startAt,
+          endAt: b.endAt,
+          who: [b.attendees.length ? `with ${b.attendees.join(", ")}` : "", "booked in Calla"].filter(Boolean).join(" · "),
+        }),
+      ),
+      ...(calItems ?? []).map((e): Item => ({ kind: "cal", e, key: `e-${e.owner}-${e.id}`, title: e.title, startAt: e.startAt, endAt: e.endAt, who: `${e.location} · from your calendar` })),
+    ],
+    [bookings, calItems],
+  );
+  const week = groupByDay(items, now);
+  const next = nextUp(items, now);
+  const weekLoading = bookings === null || calItems === null;
+
   const usage = me?.usage;
   const pct = usage ? Math.min(100, (usage.usedGb / 1000) * 100) : 0;
+  const usageState = usage ? usageWord(usage.state) : null;
+  const otherRooms = (rooms ?? []).filter((r) => r.code !== personal);
+  const shownRooms = allRooms ? otherRooms : otherRooms.slice(0, 6);
+  const recordings = recs?.recordings ?? [];
+  const transcripts = recordings.filter((r) => r.transcript_key);
+  const who = name || me?.email || "";
+
+  const startButton = (it: Item, dark = false) => {
+    const live = it.startAt <= now && it.endAt > now;
+    const cls = `btn btn-sm ${live || dark ? "btn-primary" : ""}`;
+    const label = it.kind === "calla" ? (live ? "Join now" : "Start") : live ? "Join now" : "Start in Rondo";
+    return it.kind === "calla" ? (
+      <a className={cls} href={`/h/${it.b.code}`}>
+        {label}
+      </a>
+    ) : (
+      <button className={cls} onClick={() => startCal(it.e)}>
+        {label}
+      </button>
+    );
+  };
+  const outside = (it: Item) => {
+    const url = it.kind === "calla" ? it.b.joinUrl : it.e.joinUrl;
+    const where = it.kind === "calla" ? it.b.location : it.e.location;
+    return url ? (
+      <a className="icon-btn" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${where} link`} title={`Open the ${where} link`}>
+        <ExternalLink size={16} />
+      </a>
+    ) : null;
+  };
+  const copyFor = (it: Item, icon: boolean) => (it.kind === "calla" ? <CopyLink icon={icon} code={it.b.code} label="Copy guest link" /> : <CopyLink icon={icon} code={() => calendarRoom(it.e)} label="Copy guest link" />);
 
   return (
     <div className="home">
-      <header className="home-top">
+      <header className="h-top">
         <Brand href="/" />
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span className="small muted hide-sm">{me?.email}</span>
-          <ThemeToggle />
-        </div>
+        <nav className="h-nav hide-sm" aria-label="On this page">
+          <a href="#week">This week</a>
+          <a href="#rooms">Rooms</a>
+          <a href="#recordings">Recordings</a>
+        </nav>
+        <ThemeToggle />
+        {me && (
+          <span className="h-me">
+            <span className="h-avatar" style={{ background: avatarColor(who) }} aria-hidden="true">
+              {initials(pref("name", "") || me.email.split("@")[0])}
+            </span>
+            <span className="hide-sm">{me.email}</span>
+          </span>
+        )}
       </header>
 
       {error && (
@@ -544,224 +663,301 @@ export function Home() {
         </div>
       )}
 
-      <section className="home-hero">
-        <div className="hero-card">
-          <Rings className="hero-rings" />
-          <h1>
-            Meet in a <span className="serif">browser tab.</span>
-          </h1>
-          <p>Start a call and send the link. Guests join from any phone or computer without an account, and you let them in.</p>
-          <div className="hero-actions">
-            <button className="btn btn-primary" onClick={() => create("instant")} disabled={busy || usage?.state === "halt"}>
+      <div className="h-row-top">
+        <section className="h-card h-hero" aria-labelledby="h-greet">
+          <Rings className="h-rings" />
+          <div className="h-greet">
+            <h1 id="h-greet">
+              {greeting(new Date(now).getHours())}
+              {name ? (
+                <>
+                  , <span className="serif">{name}</span>
+                </>
+              ) : null}
+            </h1>
+            <p>{weekLoading ? "Checking your calendar..." : items.length || feeds?.length || me?.callaLinked ? todayLine(items, now) : "Start a call and send the link. Guests join from any phone or computer, no account needed."}</p>
+          </div>
+          <div className="h-actions">
+            <button className="btn btn-primary btn-lg" onClick={() => create("instant")} disabled={busy || usage?.state === "halt"}>
               <Video size={18} /> Start a meeting now
             </button>
+            <form className="h-join" onSubmit={onJoin}>
+              <label className="sr-only" htmlFor="join-code">
+                Meeting code or link
+              </label>
+              <input
+                id="join-code"
+                placeholder="Code or link"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={joinCode}
+                onChange={(e) => {
+                  setJoinCode(e.target.value);
+                  setJoinErr("");
+                }}
+                aria-invalid={!!joinErr}
+                aria-describedby={joinErr ? "join-err" : undefined}
+              />
+              <button className="btn btn-sm" type="submit" disabled={!joinCode.trim()}>
+                Join
+              </button>
+            </form>
+            <button className="btn btn-lg" onClick={laterLink}>
+              <Link2 size={16} /> Make a link for later
+            </button>
           </div>
-        </div>
-        <aside className="side-card" aria-label="Free video this month">
-          <h2>Free video this month</h2>
-          {usage ? (
+          {joinErr && (
+            <p id="join-err" className="small h-err" role="alert">
+              {joinErr}
+            </p>
+          )}
+          <div className="h-myroom">
+            <span className="small muted">Your room</span>
+            <span className="h-myroom-link">{personal ? roomLink(personal).replace(/^https?:\/\//, "") : "Setting up..."}</span>
+            <span className="h-myroom-gap" />
+            {personal && (
+              <>
+                <CopyLink code={personal} />
+                <a className="btn btn-sm btn-dark" href={`/h/${personal}`}>
+                  Open room
+                </a>
+              </>
+            )}
+          </div>
+        </section>
+
+        <section className="h-next" aria-label="Next meeting">
+          {next ? (
             <>
-              <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={1000} aria-valuenow={usage.usedGb} aria-label="Video used this month in GB">
-                <span style={{ width: `${pct}%` }} />
+              <div className="h-next-when">
+                <span className="h-dot" aria-hidden="true" /> Next up, {startsIn(next.startAt, next.endAt, now)}
               </div>
-              <div className="meter-marks">
-                <span>
-                  {usage.usedGb} GB used{usage.exact ? "" : " (estimate)"}
-                </span>
-                <span>1,000 GB free</span>
+              <div className="h-next-time">{clock(next.startAt)}</div>
+              <div className="h-next-title">
+                {next.title} {next.kind === "calla" && next.b.pending ? <span className="chip">Needs your OK</span> : null}
               </div>
-              {usage.state === "ok" && <p className="small muted" style={{ margin: 0 }}>Rondo stops new calls at {usage.thresholds.stopNew} GB and ends calls at {usage.thresholds.halt} GB, so it never runs past the free amount.</p>}
-              {usage.state === "warn" && <div className="banner banner-warn">Past {usage.thresholds.warn} GB this month. New calls stop at {usage.thresholds.stopNew} GB.</div>}
-              {usage.state === "stop_new" && <div className="banner banner-stop">New calls are paused until next month to stay free. Calls in progress can finish.</div>}
-              {usage.state === "halt" && <div className="banner banner-stop">Calls are paused until next month to stay inside the free amount.</div>}
+              <div className="h-next-who">{next.who}</div>
+              <div className="h-next-gap" />
+              <div className="h-next-actions">
+                {startButton(next, true)}
+                {copyFor(next, false)}
+                {outside(next)}
+              </div>
             </>
           ) : (
-            <p className="small muted">Loading...</p>
+            <>
+              <div className="h-next-when">
+                <span className="h-dot h-dot-off" aria-hidden="true" /> Next up
+              </div>
+              <div className="h-next-title">{weekLoading ? "Checking your calendar..." : "Nothing booked in the next 7 days."}</div>
+              <div className="h-next-who">Calla bookings and your connected calendar show up here with a Rondo room ready for each one.</div>
+            </>
           )}
-          <form className="home-form" onSubmit={onNamed} aria-label="Make a meeting link for later">
-            <label className="sr-only" htmlFor="named-title">
-              Meeting name
-            </label>
-            <input id="named-title" className="input" placeholder="Name a meeting for later" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} />
-            <button className="btn" type="submit" disabled={busy || !title.trim()}>
-              <Link2 size={16} /> Make link
-            </button>
-          </form>
-        </aside>
-      </section>
-
-      <div className="section-head">
-        <h2>Coming up</h2>
-        <span className="small muted">Next 7 days</span>
-      </div>
-      {notice && (
-        <p className="small" role="status" style={{ margin: "-4px 0 10px" }}>
-          {notice}
-        </p>
-      )}
-      {feeds &&
-        feeds.map((f) => (
-          <p key={f.owner} className="small muted" style={{ margin: "-4px 0 10px" }}>
-            Calendar: {f.host}
-            {f.error ? ` · ${f.error}` : ""} ·{" "}
-            <button onClick={() => disconnectCalendar(f.owner)} style={{ background: "none", border: 0, padding: 0, color: "var(--accent-ink)", textDecoration: "underline", cursor: "pointer", font: "inherit" }}>
-              Disconnect
-            </button>
-          </p>
-        ))}
-      <div className="list">
-        {(bookings === null || calItems === null) && <div className="empty">Loading...</div>}
-        {feeds && feeds.length === 0 && <ConnectCalendar me={me} onDone={load} />}
-        {me?.admin && !me.callaLinked && <ConnectCalla />}
-        {me?.admin && me.gifsReady === false && <GifSetup onDone={load} />}
-        {bookings && calItems && bookings.length + calItems.length === 0 && (feeds?.length || me?.callaLinked) ? <div className="empty">Nothing in the next 7 days.</div> : null}
-        {bookings &&
-          calItems &&
-          ([...bookings.map((b) => ({ kind: "calla", b, at: b.startAt }) as Upcoming), ...calItems.map((e) => ({ kind: "cal", e, at: e.startAt }) as Upcoming)]
-            .sort((x, y) => x.at - y.at)
-            .map((u) =>
-              u.kind === "calla" ? (
-                <div className="row" key={`b-${u.b.uid}`}>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="row-title">
-                      {u.b.title} <span className="chip">Calla</span> {u.b.pending ? <span className="chip">Needs your OK</span> : null}
-                    </div>
-                    <div className="row-sub" style={{ whiteSpace: "normal" }}>
-                      {slot(u.b.startAt, u.b.endAt)}
-                      {u.b.attendees.length ? ` · with ${u.b.attendees.join(", ")}` : ""} · {u.b.location}
-                    </div>
-                  </div>
-                  <div className="row-actions">
-                    {u.b.joinUrl && (
-                      <a className="btn btn-sm btn-ghost" href={u.b.joinUrl} target="_blank" rel="noopener noreferrer" title={`Open the ${u.b.location} link`}>
-                        <ExternalLink size={16} /> <span className="hide-sm">{u.b.location}</span>
-                      </a>
-                    )}
-                    <CopyLink code={u.b.code} />
-                    <a className="btn btn-sm btn-primary" href={`/h/${u.b.code}`}>
-                      Start
-                    </a>
-                  </div>
-                </div>
-              ) : (
-                <div className="row" key={`e-${u.e.owner}-${u.e.id}`}>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="row-title">{u.e.title}</div>
-                    <div className="row-sub" style={{ whiteSpace: "normal" }}>
-                      {slot(u.e.startAt, u.e.endAt)} · {u.e.location}
-                    </div>
-                  </div>
-                  <div className="row-actions">
-                    {u.e.joinUrl && (
-                      <a className="btn btn-sm btn-ghost" href={u.e.joinUrl} target="_blank" rel="noopener noreferrer" title={`Open the ${u.e.location} link`}>
-                        <ExternalLink size={16} /> <span className="hide-sm">{u.e.location}</span>
-                      </a>
-                    )}
-                    <CopyLink code={() => calendarRoom(u.e)} />
-                    <button
-                      className="btn btn-sm btn-primary"
-                      onClick={async () => {
-                        try {
-                          location.href = `/h/${await calendarRoom(u.e)}`;
-                        } catch {
-                          setError("Couldn't open a room for that meeting. Try again.");
-                        }
-                      }}
-                    >
-                      Start in Rondo
-                    </button>
-                  </div>
-                </div>
-              ),
-            ))}
+        </section>
       </div>
 
-      <div className="section-head">
-        <h2>Your meetings</h2>
-      </div>
-      <div className="list">
-        {rooms === null && <div className="empty">Loading...</div>}
-        {rooms?.length === 0 && <div className="empty">No meetings yet. Start one above, or Calla bookings with Rondo video show up here after the first join.</div>}
-        {rooms?.map((r) => (
-          <div className="row" key={r.code}>
-            <div style={{ minWidth: 0 }}>
-              <div className="row-title">
-                {r.title} {r.active ? <span className="chip chip-live">Live</span> : null} {r.kind === "calla" ? <span className="chip">Calla</span> : null}
-              </div>
-              <div className="row-sub">
-                {roomLink(r.code).replace(/^https?:\/\//, "")} · {when(r.last_used_at ?? r.created_at)}
-              </div>
+      <div className="h-row-main">
+        <section className="h-card" id="week" aria-labelledby="h-week">
+          <div className="h-card-head">
+            <h2 id="h-week">This week</h2>
+            <span className="small muted">Calla and your calendar, next 7 days</span>
+          </div>
+          {notice && (
+            <p className="small" role="status">
+              {notice}
+            </p>
+          )}
+          {weekLoading && <p className="small muted">Loading...</p>}
+          {!weekLoading && week.length === 0 && (feeds?.length || me?.callaLinked) ? <p className="small muted h-quiet">Nothing in the next 7 days.</p> : null}
+          {week.map((g) => (
+            <div className="h-day" key={g.label}>
+              <h3>{g.label}</h3>
+              {g.items.map((it) => {
+                const live = it.startAt <= now && it.endAt > now;
+                return (
+                  <div className="h-item" key={it.key}>
+                    <span className="h-time">{live ? "Now" : clock(it.startAt)}</span>
+                    <span className={`h-bar ${it.kind === "calla" ? "h-bar-calla" : ""}`} aria-hidden="true" />
+                    <div className="h-item-main">
+                      <span className="h-item-title">
+                        {it.title} {it.kind === "calla" && it.b.pending ? <span className="chip">Needs your OK</span> : null}
+                      </span>
+                      <span className="h-item-sub">{it.who}</span>
+                    </div>
+                    <div className="h-item-actions">
+                      {outside(it)}
+                      {copyFor(it, true)}
+                      {startButton(it)}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-            <div className="row-actions">
-              <CopyLink code={r.code} />
-              <a className="btn btn-sm btn-primary" href={`/h/${r.code}`}>
-                Join
-              </a>
-              <button className="btn btn-sm btn-ghost" onClick={() => archive(r.code)} aria-label={`Remove ${r.title} from this list`} title="Remove from list">
-                <Trash2 size={16} />
+          ))}
+          <div className="h-setup">
+            {feeds && feeds.length === 0 && <ConnectCalendar me={me} onDone={load} />}
+            {me?.admin && !me.callaLinked && <ConnectCalla />}
+          </div>
+          {feeds?.map((f) => (
+            <p key={f.owner} className="small muted h-feed">
+              Calendar: {f.host}
+              {f.error ? ` · ${f.error}` : ""} ·{" "}
+              <button className="link-btn" onClick={() => disconnectCalendar(f.owner)}>
+                Disconnect
               </button>
-            </div>
-          </div>
-        ))}
-      </div>
+            </p>
+          ))}
+        </section>
 
-      <div className="section-head" id="recordings">
-        <h2>Recordings and transcripts</h2>
-        <span className="small muted">Kept 30 days</span>
-      </div>
-      {me?.privateDomain && (
-        <p className="banner" style={{ marginTop: 0 }}>
-          You're signed in with a Nightingale address, so these meetings stay out of Cairn. Don't record, caption or share files about patient or study data: recordings and shared files are stored with Cloudflare and aren't covered by a BAA.
-        </p>
-      )}
-      <div className="list">
-        {recs?.recordings.length === 0 && <div className="empty">Nothing recorded yet. Press Record in a call; everyone's audio is saved as its own file.</div>}
-        {recs?.recordings.map((r) => {
-          const tracks = recs.tracks.filter((t) => t.rec_id === r.id);
-          return (
-            <div className="row" key={r.id}>
-              <div style={{ minWidth: 0 }}>
-                <div className="row-title">{r.title}</div>
-                <div className="row-sub">
-                  {when(r.started_at)} · {mb(r.bytes)} · removed {new Date(r.expires_at).toLocaleDateString([], { month: "short", day: "numeric" })}
+        <div className="h-side">
+          <section className="h-card" id="rooms" aria-labelledby="h-rooms">
+            <div className="h-card-head">
+              <h2 id="h-rooms">Rooms</h2>
+              <span className="small muted">Links that keep working</span>
+            </div>
+            <form className="h-make" onSubmit={onNamed} aria-label="Make a meeting link for later">
+              <label className="sr-only" htmlFor="named-title">
+                Meeting name
+              </label>
+              <input id="named-title" className="input" placeholder="Meeting name" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} />
+              <button className="btn" type="submit" disabled={busy || !title.trim()}>
+                <Link2 size={16} /> Make link
+              </button>
+            </form>
+            {rooms === null && <p className="small muted">Loading...</p>}
+            {rooms && otherRooms.length === 0 && <p className="small muted h-quiet">No other rooms yet. Name one above to get a link you can send ahead of time.</p>}
+            {shownRooms.map((r) => (
+              <div className="h-item h-room" key={r.code}>
+                <div className="h-item-main">
+                  <span className="h-item-title">
+                    {r.title} {r.active ? <span className="chip chip-live">Live</span> : null} {r.kind === "calla" ? <span className="chip">Calla</span> : null}
+                  </span>
+                  <span className="h-item-sub">
+                    {r.code} · {when(r.last_used_at ?? r.created_at)}
+                  </span>
+                </div>
+                <div className="h-item-actions">
+                  <a className="icon-btn" href={addToCalendarUrl(r.title, roomLink(r.code))} target="_blank" rel="noopener noreferrer" aria-label={`Add ${r.title} to Google Calendar`} title="Add to Google Calendar">
+                    <CalendarPlus size={16} />
+                  </a>
+                  <CopyLink icon code={r.code} />
+                  <a className="btn btn-sm" href={`/h/${r.code}`}>
+                    Join
+                  </a>
+                  <button className="icon-btn icon-btn-ghost" onClick={() => archive(r.code)} aria-label={`Remove ${r.title} from this list`} title="Remove from list">
+                    <Trash2 size={16} />
+                  </button>
                 </div>
               </div>
-              <div className="row-actions">
-                {r.transcript_key && (
-                  <a className="btn btn-sm" href={`/api/host/recordings/${r.id}/transcript`}>
-                    <FileText size={16} /> Transcript
-                  </a>
-                )}
-                {tracks.map((t) => (
-                  <a className="btn btn-sm" key={t.pid} href={`/api/host/recordings/${r.id}/${t.pid}`} title={`${t.name}, ${mb(t.bytes)}`}>
-                    <Download size={16} /> {t.name}
-                  </a>
-                ))}
-                <button className="btn btn-sm btn-ghost" onClick={() => removeRec(r.id)} aria-label={pendingDelete === r.id ? "Tap again to delete for good" : `Delete ${r.title}`}>
-                  <Trash2 size={16} /> {pendingDelete === r.id ? "Tap again to delete" : ""}
-                </button>
-              </div>
+            ))}
+            {otherRooms.length > 6 && (
+              <button className="link-btn h-more" onClick={() => setAllRooms((v) => !v)}>
+                {allRooms ? "Show fewer" : `Show all ${otherRooms.length}`}
+              </button>
+            )}
+          </section>
+
+          <section className="h-card" aria-labelledby="h-usage">
+            <div className="h-card-head">
+              <h2 id="h-usage">Free video this month</h2>
+              {usageState && <span className={`h-state h-state-${usageState.tone}`}>{usageState.word}</span>}
             </div>
-          );
-        })}
+            {usage ? (
+              <>
+                <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={1000} aria-valuenow={usage.usedGb} aria-label="Video used this month in GB">
+                  <span style={{ width: `${Math.max(pct, 1)}%` }} />
+                </div>
+                <div className="meter-marks">
+                  <span>
+                    {usage.usedGb} GB used{usage.exact ? "" : " (estimate)"}
+                  </span>
+                  <span>1,000 GB free</span>
+                </div>
+                {usage.state === "ok" && <p className="small muted h-note">New calls stop at {usage.thresholds.stopNew} GB and calls end at {usage.thresholds.halt} GB, so Rondo never runs past the free amount.</p>}
+                {usage.state === "warn" && <div className="banner banner-warn">Past {usage.thresholds.warn} GB this month. New calls stop at {usage.thresholds.stopNew} GB.</div>}
+                {usage.state === "stop_new" && <div className="banner banner-stop">New calls are paused until next month to stay free. Calls in progress can finish.</div>}
+                {usage.state === "halt" && <div className="banner banner-stop">Calls are paused until next month to stay inside the free amount.</div>}
+              </>
+            ) : (
+              <p className="small muted">Loading...</p>
+            )}
+          </section>
+
+          {me?.admin && me.gifsReady === false && (
+            <section className="h-card">
+              <GifSetup onDone={load} />
+            </section>
+          )}
+        </div>
       </div>
 
-      {files.length > 0 && (
-        <>
-          <div className="section-head">
-            <h2>Files shared in chat</h2>
-            <span className="small muted">Kept 30 days</span>
+      <section className="h-card h-files" id="recordings" aria-label="Recordings, transcripts and files">
+        <div className="h-card-head">
+          <div className="h-tabs" role="tablist" aria-label="Saved from calls">
+            {(
+              [
+                ["recordings", "Recordings", recordings.length],
+                ["transcripts", "Transcripts", transcripts.length],
+                ["files", "Files", files.length],
+              ] as const
+            ).map(([id, label, n]) => (
+              <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="h-tabpanel" className="h-tab" onClick={() => setTab(id)}>
+                {label} {n ? <span className="h-count">{n}</span> : null}
+              </button>
+            ))}
           </div>
-          <div className="list">
-            {files.map((f) => (
-              <div className="row" key={f.id}>
-                <div style={{ minWidth: 0 }}>
-                  <div className="row-title">{f.name}</div>
-                  <div className="row-sub">
-                    {f.roomTitle} · {f.by} · {mb(f.bytes)} · removed {new Date(f.expiresAt).toLocaleDateString([], { month: "short", day: "numeric" })}
-                  </div>
+          <span className="small muted">Kept 30 days</span>
+        </div>
+        {me?.privateDomain && (
+          <p className="banner">
+            You're signed in with a Nightingale address, so these meetings stay out of Cairn. Don't record, caption or share files about patient or study data: recordings and shared files are stored with Cloudflare and aren't covered by a BAA.
+          </p>
+        )}
+        <div id="h-tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          {recs === null && <p className="small muted">Loading...</p>}
+          {tab === "recordings" && recs && recordings.length === 0 && <p className="small muted h-quiet">Nothing recorded yet. Press Record in a call; everyone's audio is saved as its own file.</p>}
+          {tab === "transcripts" && recs && transcripts.length === 0 && <p className="small muted h-quiet">No transcripts yet. Turn on captions while recording and the transcript is saved with the recording.</p>}
+          {tab === "files" && files.length === 0 && <p className="small muted h-quiet">No files shared in chat in the last 30 days.</p>}
+          {(tab === "recordings" ? recordings : tab === "transcripts" ? transcripts : []).map((r) => {
+            const tracks = recs?.tracks.filter((t) => t.rec_id === r.id) ?? [];
+            return (
+              <div className="h-item" key={r.id}>
+                <div className="h-item-main">
+                  <span className="h-item-title">{r.title}</span>
+                  <span className="h-item-sub">
+                    {when(r.started_at)} · {mb(r.bytes)} · removed {shortDate(r.expires_at)}
+                  </span>
                 </div>
-                <div className="row-actions">
+                <div className="h-item-actions">
+                  {r.transcript_key && (
+                    <a className="btn btn-sm" href={`/api/host/recordings/${r.id}/transcript`}>
+                      <FileText size={16} /> Transcript
+                    </a>
+                  )}
+                  {tab === "recordings" &&
+                    tracks.map((t) => (
+                      <a className="btn btn-sm" key={t.pid} href={`/api/host/recordings/${r.id}/${t.pid}`} title={`${t.name}, ${mb(t.bytes)}`}>
+                        <Download size={16} /> {t.name}
+                      </a>
+                    ))}
+                  <button className="btn btn-sm btn-ghost" onClick={() => removeRec(r.id)} aria-label={pendingDelete === r.id ? "Tap again to delete for good" : `Delete ${r.title}`}>
+                    <Trash2 size={16} /> {pendingDelete === r.id ? "Tap again to delete" : ""}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {tab === "files" &&
+            files.map((f) => (
+              <div className="h-item" key={f.id}>
+                <div className="h-item-main">
+                  <span className="h-item-title">{f.name}</span>
+                  <span className="h-item-sub">
+                    {f.roomTitle} · {f.by} · {mb(f.bytes)} · removed {shortDate(f.expiresAt)}
+                  </span>
+                </div>
+                <div className="h-item-actions">
                   <a className="btn btn-sm" href={f.url} download={f.name}>
                     <Download size={16} /> Download
                   </a>
@@ -771,9 +967,8 @@ export function Home() {
                 </div>
               </div>
             ))}
-          </div>
-        </>
-      )}
+        </div>
+      </section>
     </div>
   );
 }
