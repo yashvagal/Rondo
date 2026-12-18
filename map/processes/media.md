@@ -14,9 +14,28 @@
   `release()` and `muteMic()`, which don't save. Joining holds the camera and mic for 4 seconds
   (`holdForHandover`) so the camera doesn't restart between the join screen and the call.
 - Blur (MediaPipe) and noise suppression (RNNoise) run in the browser (`src/client/media/`).
+- Noise filter guards (Dec 18): `wakeAudio` (`src/client/media/wake.ts`) resumes a suspended or interrupted
+  AudioContext on the next tap. Apple WebKit (every iOS/iPadOS browser and Mac Safari) skips RNNoise and keeps the
+  device's own noise reduction (`noise.ts`, `isAppleWebKit`); any browser bypasses the filter to the raw mic if it
+  stays silent while the mic hears speech for 3 seconds (`filterLooksStuck`).
+- Session rebuild (Dec 18): `useCall.ts` rebuilds the media session when it hasn't connected for 20 seconds
+  (a slow camera used to leave it dead with a 410).
 - Side panel (Dec 10): one card with Chat, People and Settings tabs (`src/client/pages/CallPanels.tsx`). Personal
   settings live only in the browser's localStorage (`src/client/media/callPrefs.ts`: `rondo-mirror`, `rondo-dataSaver`,
   `rondo-soundKnock`, `rondo-soundChat`); nothing goes to the server. Host meeting toggles in Settings send the same
-  `waiting`, `lock` and `muteAll` socket messages as the More menu.
+  `waiting`, `lock` and `muteAll` socket messages as the Host controls menu.
+- Call screen (Dec 18): no header. The bottom bar (`Call.tsx` footer, parts in `src/client/pages/CallBar.tsx`) has
+  time and title on the left; split mic and camera buttons with device menus, present, reactions, hand, More and
+  Leave in the middle; meeting details, people, chat and host controls on the right. Under 860px the sides hide
+  and their items move into More.
+- Stage layout rules are pure functions in `src/client/room/layout.ts` (`arrange`, `gridFor`, `nextSpeaker`;
+  tests in `test/layout.test.ts`): Auto, Spotlight, Sidebar, Tiles, hide people without video, hide your own tile
+  (it floats in a corner). Saved as `rondo-view` (`callPrefs.ts`, `view$`). A shared screen fills the stage height
+  with people in a strip on the right (below it when narrow). The active speaker comes from everyone's audio
+  levels (`useActiveSpeaker` in `src/client/components/useAudioLevel.ts`).
+- Picture-in-picture (`src/client/pages/Pip.tsx`): Chrome and Edge open a Document Picture-in-Picture window with
+  the speaker or screen, your view, the last caption and mic, camera, hand and leave; React renders it through a
+  portal. It reuses video already pulled for the stage (`stageVideo$` in `Tile.tsx`) instead of pulling again.
+  Other browsers float the main video. Chrome may open it when you switch tabs (`enterpictureinpicture`).
 - Sounds (knock, chat tick, speaker test) are WAVs built in code (`src/client/media/chime.ts`) and follow the chosen speaker.
-- Shortcuts: Ctrl/Cmd+D mic, Ctrl/Cmd+E camera, Ctrl/Cmd+Shift+H hand, Ctrl/Cmd+Shift+C chat, Esc closes (`Call.tsx`).
+- Shortcuts: Ctrl/Cmd+D mic, Ctrl/Cmd+E camera, Ctrl/Cmd+Shift+H hand, Ctrl/Cmd+Shift+C chat, Esc closes (`Call.tsx`). Full screen is in More.
