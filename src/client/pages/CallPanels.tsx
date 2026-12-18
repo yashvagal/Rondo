@@ -3,23 +3,16 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
-  Check,
-  Copy,
-  Crown,
   Download,
   FileText,
-  Hand,
   Keyboard,
   Lock,
   MessageSquare,
-  Mic,
   MicOff,
   Paperclip,
   Play,
-  Search,
   Settings,
   SunMoon,
-  UserMinus,
   Users,
   Video,
   VideoOff,
@@ -29,6 +22,7 @@ import {
 import {
   type ClipboardEvent,
   type DragEvent,
+  Fragment,
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
@@ -37,7 +31,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { pref, roomLink, setPref } from "../api";
+import { pref, setPref } from "../api";
 import { applyTheme } from "../components/ThemeToggle";
 import { Avatar, VideoEl } from "../components/Tile";
 import { useLevel } from "../components/useAudioLevel";
@@ -48,7 +42,7 @@ import type { Local } from "../media/local";
 import { speakerSupported } from "../media/speaker";
 import type { RoomSocket } from "../room/useRoomSocket";
 import { groupMessages, splitLinks } from "../room/chatText";
-import type { ChatFile, ChatGif } from "../room/types";
+import type { ChatFile, ChatGif, PersonView } from "../room/types";
 import { GifPicker } from "./GifPicker";
 import { DeviceSelect, SpeakerSelect, Switch, useObs } from "./Join";
 
@@ -206,7 +200,23 @@ function linkify(text: string): ReactNode[] {
   );
 }
 
-export function ChatPane({ rs, selfPid, code, token }: { rs: RoomSocket; selfPid: string; code: string; token: string | null }) {
+export function ChatPane({
+  rs,
+  selfPid,
+  code,
+  token,
+  to,
+  onTo,
+  canChat,
+}: {
+  rs: RoomSocket;
+  selfPid: string;
+  code: string;
+  token: string | null;
+  to: PersonView | null;
+  onTo: (p: PersonView | null) => void;
+  canChat: boolean;
+}) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState<{ name: string; pct: number } | null>(null);
   const [fileError, setFileError] = useState("");
@@ -251,9 +261,17 @@ export function ChatPane({ rs, selfPid, code, token }: { rs: RoomSocket; selfPid
     el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
   };
 
+  // A private chat ends if that person leaves.
+  useEffect(() => {
+    if (to && !rs.people.some((p) => p.pid === to.pid)) onTo(null);
+  }, [rs.people, to, onTo]);
+  useEffect(() => {
+    if (to) box.current?.focus();
+  }, [to]);
+
   const submit = () => {
     if (!text.trim()) return;
-    rs.send({ t: "chat", text });
+    rs.send({ t: "chat", text, ...(to ? { to: to.pid } : {}) });
     setText("");
     requestAnimationFrame(grow);
   };
@@ -315,7 +333,7 @@ export function ChatPane({ rs, selfPid, code, token }: { rs: RoomSocket; selfPid
               <MessageSquare size={26} />
             </span>
             <strong>No messages yet</strong>
-            <p className="small muted">Messages and files are seen by everyone in the call. Messages disappear when it ends; the host keeps shared files for 30 days.</p>
+            <p className="small muted">Messages and files are seen by everyone in the call, unless you message someone privately. Messages disappear when it ends; the host keeps shared files for 30 days.</p>
           </div>
         ) : (
           groups.map((g) => {
@@ -328,17 +346,12 @@ export function ChatPane({ rs, selfPid, code, token }: { rs: RoomSocket; selfPid
                     {!mine && <b>{g.name}</b>}
                     <time dateTime={new Date(g.at).toISOString()}>{mine ? `You · ${clock(g.at)}` : clock(g.at)}</time>
                   </div>
-                  {g.msgs.map((m) =>
-                    m.file ? (
-                      <Attachment key={m.id} file={m.file} />
-                    ) : m.gif ? (
-                      <GifMessage key={m.id} gif={m.gif} />
-                    ) : (
-                      <div key={m.id} className="bubble">
-                        {linkify(m.text)}
-                      </div>
-                    ),
-                  )}
+                  {g.msgs.map((m) => (
+                    <Fragment key={m.id}>
+                      {m.to && <span className="private-tag">{mine ? `Private to ${m.toName ?? "them"}` : "Private to you"}</span>}
+                      {m.file ? <Attachment file={m.file} /> : m.gif ? <GifMessage gif={m.gif} /> : <div className={`bubble ${m.to ? "private" : ""}`}>{linkify(m.text)}</div>}
+                    </Fragment>
+                  ))}
                 </div>
               </div>
             );
@@ -373,193 +386,82 @@ export function ChatPane({ rs, selfPid, code, token }: { rs: RoomSocket; selfPid
             apiKey={rs.gifKey}
             onClose={() => (setGifs(false), box.current?.focus())}
             onPick={(g) => {
-              rs.send({ t: "chat", gif: { url: g.send.url, w: g.send.w, h: g.send.h, title: g.title } });
+              rs.send({ t: "chat", gif: { url: g.send.url, w: g.send.w, h: g.send.h, title: g.title }, ...(to ? { to: to.pid } : {}) });
               setGifs(false);
               box.current?.focus();
             }}
           />
         )}
-        <form
-          className="composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
-          }}
-        >
-          <input
-            ref={picker}
-            type="file"
-            accept={ACCEPT}
-            multiple
-            hidden
-            onChange={(e) => {
-              sendFiles([...(e.target.files ?? [])]);
-              e.target.value = "";
-            }}
-          />
-          <button type="button" className="icon-btn" onClick={() => picker.current?.click()} disabled={!token || !!sending} aria-label="Share a file or picture" title="Share a file or picture">
-            <Paperclip className="icon" />
-          </button>
-          {rs.gifKey && (
-            <button type="button" className="icon-btn gif-btn" onClick={() => setGifs((v) => !v)} aria-pressed={gifs} aria-label="Send a GIF" title="Send a GIF">
-              GIF
+        {to && (
+          <div className="private-chip">
+            <span className="grow">
+              Private message to <b>{to.name}</b>
+            </span>
+            <button className="icon-btn" onClick={() => onTo(null)} aria-label="Message everyone instead" title="Message everyone">
+              <X className="icon" />
             </button>
-          )}
-          <label htmlFor="chat-input" className="sr-only">
-            Message
-          </label>
-          <textarea
-            id="chat-input"
-            ref={box}
-            rows={1}
-            value={text}
-            onChange={(e) => (setText(e.target.value), grow())}
-            onKeyDown={onKey}
-            onPaste={onPaste}
-            placeholder="Message everyone"
-            maxLength={2000}
-            autoComplete="off"
-          />
-          <button className="send-btn" type="submit" aria-label="Send" title="Send (Enter)" disabled={!text.trim()}>
-            <ArrowUp size={18} />
-          </button>
-        </form>
-        <div className="composer-hint">Enter to send · Shift+Enter for a new line</div>
+          </div>
+        )}
+        {!canChat ? (
+          <p className="small muted chat-off">The host turned off chat for now.</p>
+        ) : (
+          <form
+            className="composer"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit();
+            }}
+          >
+            <input
+              ref={picker}
+              type="file"
+              accept={ACCEPT}
+              multiple
+              hidden
+              onChange={(e) => {
+                sendFiles([...(e.target.files ?? [])]);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => picker.current?.click()}
+              disabled={!token || !!sending || !!to}
+              aria-label="Share a file or picture"
+              title={to ? "Files go to everyone. Close the private message first." : "Share a file or picture"}
+            >
+              <Paperclip className="icon" />
+            </button>
+            {rs.gifKey && (
+              <button type="button" className="icon-btn gif-btn" onClick={() => setGifs((v) => !v)} aria-pressed={gifs} aria-label="Send a GIF" title="Send a GIF">
+                GIF
+              </button>
+            )}
+            <label htmlFor="chat-input" className="sr-only">
+              Message
+            </label>
+            <textarea
+              id="chat-input"
+              ref={box}
+              rows={1}
+              value={text}
+              onChange={(e) => (setText(e.target.value), grow())}
+              onKeyDown={onKey}
+              onPaste={onPaste}
+              placeholder={to ? `Message ${to.name} privately` : "Message everyone"}
+              maxLength={2000}
+              autoComplete="off"
+            />
+            <button className="send-btn" type="submit" aria-label="Send" title="Send (Enter)" disabled={!text.trim()}>
+              <ArrowUp size={18} />
+            </button>
+          </form>
+        )}
+        {canChat && <div className="composer-hint">Enter to send · Shift+Enter for a new line</div>}
       </div>
       {dragging && <div className="drop-hint">Drop to share with everyone in the call</div>}
     </div>
-  );
-}
-
-// ---------- people ----------
-
-export function CopyRoomLink({ code, full }: { code: string; full?: boolean }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      className={`btn btn-sm ${full ? "btn-primary" : "btn-ghost"}`}
-      style={full ? { width: "100%" } : undefined}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(roomLink(code));
-          setDone(true);
-          setTimeout(() => setDone(false), 1800);
-        } catch {}
-      }}
-    >
-      {done ? <Check size={16} /> : <Copy size={16} />} {done ? "Copied" : full ? "Copy the invite link" : <span className="hide-sm">Invite</span>}
-    </button>
-  );
-}
-
-const waitedFor = (since: number) => {
-  const min = Math.floor((Date.now() - since) / 60_000);
-  return min < 1 ? "Just now" : min === 1 ? "Waiting 1 min" : `Waiting ${min} min`;
-};
-
-export function PeoplePane({ rs, isHost }: { rs: RoomSocket; isHost: boolean }) {
-  const [q, setQ] = useState("");
-  const room = rs.room;
-  const hands = rs.people.filter((p) => p.hand).sort((a, b) => a.hand - b.hand);
-  const handOrder = new Map(hands.map((p, i) => [p.pid, i + 1]));
-  const needle = q.trim().toLowerCase();
-  const people = rs.people.filter((p) => !needle || p.name.toLowerCase().includes(needle));
-  return (
-    <>
-      <div className="panel-body">
-        {rs.people.length > 6 && (
-          <label className="search">
-            <Search size={16} aria-hidden="true" />
-            <span className="sr-only">Find someone</span>
-            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find someone" />
-          </label>
-        )}
-        {isHost && rs.lobby.length > 0 && (
-          <section className="lobby-card" aria-label="Waiting to join">
-            <div className="lobby-head">
-              <span className="group-label">Waiting to join · {rs.lobby.length}</span>
-              {rs.lobby.length > 1 && (
-                <button className="btn btn-sm btn-primary" onClick={() => rs.send({ t: "admitAll" })}>
-                  Let everyone in
-                </button>
-              )}
-            </div>
-            {rs.lobby.map((l) => (
-              <div className="person" key={l.pid}>
-                <Avatar name={l.name} seed={l.pid} />
-                <div className="person-main">
-                  <div className="person-name">{l.name}</div>
-                  <div className="person-sub">{waitedFor(l.since)}</div>
-                </div>
-                <button className="btn btn-sm btn-primary" onClick={() => rs.send({ t: "admit", pid: l.pid })}>
-                  Let in
-                </button>
-                <button className="icon-btn" onClick={() => rs.send({ t: "deny", pid: l.pid })} aria-label={`Don't let ${l.name} in`} title="Don't let in">
-                  <X className="icon" />
-                </button>
-              </div>
-            ))}
-          </section>
-        )}
-        <div className="group-label">In the call · {rs.people.length}</div>
-        <div className="people-list">
-          {people.map((p) => {
-            const you = p.pid === rs.you?.pid;
-            const n = handOrder.get(p.pid);
-            return (
-              <div className="person" key={p.pid}>
-                <Avatar name={p.name} seed={p.pid} />
-                <div className="person-main">
-                  <div className="person-name">
-                    {p.name}
-                    {you ? <span className="muted"> (you)</span> : null}
-                  </div>
-                  {p.role === "host" && (
-                    <div className="person-sub role">
-                      <Crown size={12} aria-hidden="true" /> Host
-                    </div>
-                  )}
-                </div>
-                <span className="person-icons">
-                  {n ? (
-                    <span className="hand-pill" title={`Hand raised, ${n} in line`}>
-                      <Hand size={13} aria-hidden="true" /> {n}
-                      <span className="sr-only">Hand raised</span>
-                    </span>
-                  ) : null}
-                  {!p.cam && <VideoOff size={16} aria-label="Camera off" />}
-                  {p.mic ? <Mic size={16} aria-label="Mic on" /> : <MicOff size={16} aria-label="Muted" className="is-muted" />}
-                </span>
-                {isHost && !you && (
-                  <span className="person-actions">
-                    {n ? (
-                      <button className="icon-btn" onClick={() => rs.send({ t: "lowerHand", pid: p.pid })} aria-label={`Lower ${p.name}'s hand`} title="Lower hand">
-                        <Hand className="icon" />
-                      </button>
-                    ) : null}
-                    <button className="icon-btn" onClick={() => rs.send({ t: "mute", pid: p.pid })} disabled={!p.mic} aria-label={`Mute ${p.name}`} title="Mute">
-                      <MicOff className="icon" />
-                    </button>
-                    {p.role !== "host" && (
-                      <button className="icon-btn" onClick={() => rs.send({ t: "remove", pid: p.pid })} aria-label={`Remove ${p.name}`} title="Remove from call">
-                        <UserMinus className="icon" />
-                      </button>
-                    )}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-          {people.length === 0 && <p className="small muted">No one by that name.</p>}
-        </div>
-      </div>
-      <div className="panel-foot people-foot">
-        <CopyRoomLink code={room?.code ?? ""} full />
-        <p className="small muted">
-          {room?.locked ? "The meeting is locked. No one new can join." : room?.waiting ? "New people wait until a host lets them in." : "Anyone with the link joins right away."}
-        </p>
-      </div>
-    </>
   );
 }
 

@@ -98,16 +98,16 @@ export function DeviceMenu({ kind, local, onSettings }: { kind: "mic" | "camera"
       )}
       <div className="menu-rule" />
       {kind === "mic" ? (
-        <label className="menu-toggle">
+        <div className="menu-toggle">
           <Sparkles size={18} aria-hidden="true" /> <span className="menu-text">Reduce noise</span>
           <Switch id="dm-noise" checked={noise} onChange={(v) => local.noise$.next(v)} label="Reduce background noise" />
-        </label>
+        </div>
       ) : (
         blurSupported() && (
-          <label className="menu-toggle">
+          <div className="menu-toggle">
             <Wand2 size={18} aria-hidden="true" /> <span className="menu-text">Blur background</span>
             <Switch id="dm-blur" checked={blur} onChange={(v) => local.blur$.next(v)} label="Blur my background" />
-          </label>
+          </div>
         )
       )}
       <button onClick={onSettings}>
