@@ -99,21 +99,22 @@ function ConnectCalla() {
     } catch {}
   };
   if (!hook) {
+    // Kept to one quiet line: a big box here read as if the calendar itself had been disconnected.
     return (
-      <div className="empty" style={{ display: "grid", gap: 10, justifyItems: "center" }}>
-        <span>Connect your Calla calendar to see bookings here with a Rondo room ready for each one.</span>
+      <p className="small muted h-quiet">
+        Calla bookings aren't linked yet.{" "}
         <button
-          className="btn btn-sm"
+          className="link-btn"
           onClick={() =>
             api<{ url: string; secret: string; events: string[] }>("/api/host/calla/hook")
               .then(setHook)
               .catch((e) => setErr(e instanceof ApiError ? e.message : "Couldn't load the Calla settings."))
           }
         >
-          <CalendarDays size={16} /> Connect Calla
+          Link Calla
         </button>
-        {err && <span className="small">{err}</span>}
-      </div>
+        {err && <span> {err}</span>}
+      </p>
     );
   }
   return (
@@ -761,8 +762,20 @@ export function Home() {
         <section className="h-card" id="week" aria-labelledby="h-week">
           <div className="h-card-head">
             <h2 id="h-week">This week</h2>
-            <span className="small muted">Calla and your calendar, next 7 days</span>
+            <span className="small muted">Next 7 days</span>
           </div>
+          {feeds?.map((f) => (
+            <p key={f.owner} className={`h-sync ${f.error ? "bad" : ""}`}>
+              <span className="h-sync-dot" aria-hidden="true" />
+              <span>
+                {f.error ? `${f.host}: ${f.error}` : `Synced with ${f.host}`}
+                {f.lastOkAt && !f.error ? <span className="muted"> · updated {clock(f.lastOkAt)}</span> : null}
+              </span>
+              <button className="link-btn h-sync-off" onClick={() => disconnectCalendar(f.owner)}>
+                Disconnect
+              </button>
+            </p>
+          ))}
           {notice && (
             <p className="small" role="status">
               {notice}
@@ -799,15 +812,6 @@ export function Home() {
             {feeds && feeds.length === 0 && <ConnectCalendar me={me} onDone={load} />}
             {me?.admin && !me.callaLinked && <ConnectCalla />}
           </div>
-          {feeds?.map((f) => (
-            <p key={f.owner} className="small muted h-feed">
-              Calendar: {f.host}
-              {f.error ? ` · ${f.error}` : ""} ·{" "}
-              <button className="link-btn" onClick={() => disconnectCalendar(f.owner)}>
-                Disconnect
-              </button>
-            </p>
-          ))}
         </section>
 
         <div className="h-side">

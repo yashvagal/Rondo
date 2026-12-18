@@ -88,7 +88,10 @@
 .h-quiet { margin: 4px 0; }
 .h-setup { display: grid; gap: 10px; }
 .h-setup:empty { display: none; }
-.h-feed { margin: 4px 0 0; }
+.h-sync { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--soft); border: 1px solid var(--line); font-size: 13px; }
+.h-sync-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); flex: none; }
+.h-sync.bad .h-sync-dot { background: var(--danger); }
+.h-sync-off { margin-left: auto; color: var(--muted); }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; }
 .h-more { align-self: flex-start; font-size: 14px; }
 
