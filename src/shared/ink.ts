@@ -1,5 +1,5 @@
 // Drawing on a shared screen. Strokes use 0-1 coordinates over the shared picture, so they line up on every
-// screen size. The room keeps them while that screen is shared and forgets them when sharing stops.
+// screen size. The room keeps them for one share and drops them when a different share starts.
 
 export const INK_TOOLS = ["pen", "highlighter", "arrow", "box", "text"] as const;
 export type InkTool = (typeof INK_TOOLS)[number];

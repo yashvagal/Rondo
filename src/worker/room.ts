@@ -10,6 +10,7 @@ import { addEstimate, clampReport, currentCap } from "./usage";
 import { type Speaker, decodePacket, downmixTo16k } from "./audio";
 import { logMeeting } from "./cairn";
 import { type ChatGif, cleanGif, loadGiphyKey } from "./gifs";
+import { MAX_STROKES, type Stroke, cleanLaser, cleanStroke, mayDraw, mayRemove } from "../shared/ink";
 
 export interface TrackMeta {
   sessionId: string;
@@ -67,6 +68,13 @@ interface ChatMsg {
   gif?: ChatGif;
 }
 
+// Drawings on the screen being shared now. `for` names that share, so a new share starts clean.
+interface Ink {
+  for: string | null;
+  open: boolean;
+  strokes: Stroke[];
+}
+
 interface Caption {
   pid: string;
   name: string;
@@ -84,6 +92,7 @@ export class Room extends DurableObject<Env> {
   private pendingBytes = 0;
   private adapters = new Map<string, string>(); // pid -> adapterId
   private speakerIndex = new Map<string, number>();
+  private ink: Ink = { for: null, open: false, strokes: [] };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -93,6 +102,7 @@ export class Room extends DurableObject<Env> {
       this.captions = (await ctx.storage.get<Caption[]>("captions")) ?? [];
       const ad = await ctx.storage.get<[string, string][]>("adapters");
       if (ad) this.adapters = new Map(ad);
+      this.ink = (await ctx.storage.get<Ink>("ink")) ?? this.ink;
     });
   }
 
@@ -245,7 +255,7 @@ export class Room extends DurableObject<Env> {
       });
     }
     const gifKey = await loadGiphyKey(this.env).catch(() => null);
-    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat: this.chat.slice(-100), captions: this.captions.slice(-50), gifKey }));
+    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat: this.chat.slice(-100), captions: this.captions.slice(-50), gifKey, ink: this.ink.strokes }));
     if (this.meta?.recording) await this.sendRecToken(ws, person);
   }
 
@@ -327,6 +337,7 @@ export class Room extends DurableObject<Env> {
         recording: this.meta?.recording ? { startedAt: this.meta.recording.startedAt } : null,
         transcript: this.meta?.transcript,
         cap,
+        ink: this.ink.open,
       },
       people: admitted.map((x) => ({ pid: x.pid, name: x.name, role: x.role, mic: x.mic, cam: x.cam, hand: x.hand, tracks: x.tracks })),
       lobby: p.role === "host" ? people.filter((x) => !x.admitted).map((x) => ({ pid: x.pid, name: x.name, since: x.joinedAt })) : undefined,
@@ -335,6 +346,7 @@ export class Room extends DurableObject<Env> {
 
   private broadcastState(gone?: WebSocket) {
     const people = this.people(gone);
+    this.followShare(people);
     currentCap(this.env).then((cap) => {
       for (const ws of this.ctx.getWebSockets("person")) {
         if (ws === gone) continue;
@@ -343,6 +355,70 @@ export class Room extends DurableObject<Env> {
       }
       for (const ws of this.ctx.getWebSockets("tap")) this.send(ws, { t: "speakers", speakers: this.speakers() });
     });
+  }
+
+  private sharer(people = this.people()) {
+    return people.find((p) => p.admitted && p.tracks.screen);
+  }
+
+  // Drawings belong to one share and are dropped when a different share starts. A gap with no share is
+  // kept as is: a sharer's reconnect briefly shows no screen, and their drawings should survive it.
+  private followShare(people: Person[]) {
+    const s = this.sharer(people);
+    const key = s?.tracks.screen ? `${s.pid}/${s.tracks.screen.trackName}` : null;
+    if (!key || key === this.ink.for) return;
+    const had = this.ink.strokes.length > 0;
+    this.ink = { for: key, open: false, strokes: [] };
+    this.ctx.storage.put("ink", this.ink).catch(() => undefined);
+    if (had) this.broadcast({ t: "ink", op: "clear" });
+  }
+
+  private async onInk(me: Person, msg: Record<string, unknown>) {
+    const sharer = this.sharer();
+    if (!sharer) return;
+    const canDraw = mayDraw(me, sharer.pid, this.ink.open);
+    const save = () => this.ctx.storage.put("ink", this.ink);
+    switch (msg.op) {
+      case "add": {
+        const stroke = canDraw ? cleanStroke(msg.stroke, me) : null;
+        if (!stroke || this.ink.strokes.some((x) => x.id === stroke.id)) return;
+        this.ink.strokes.push(stroke);
+        if (this.ink.strokes.length > MAX_STROKES) this.ink.strokes = this.ink.strokes.slice(-MAX_STROKES);
+        await save();
+        this.broadcast({ t: "ink", op: "add", stroke });
+        return;
+      }
+      case "remove": {
+        const stroke = this.ink.strokes.find((x) => x.id === msg.id);
+        if (!stroke || !mayRemove(stroke, me, sharer.pid)) return;
+        this.ink.strokes = this.ink.strokes.filter((x) => x !== stroke);
+        await save();
+        this.broadcast({ t: "ink", op: "remove", id: stroke.id });
+        return;
+      }
+      case "clear": {
+        if (me.role !== "host" && me.pid !== sharer.pid) return;
+        this.ink.strokes = [];
+        await save();
+        this.broadcast({ t: "ink", op: "clear" });
+        return;
+      }
+      case "laser": {
+        const dot = canDraw ? cleanLaser(msg) : null;
+        if (dot) this.broadcast({ t: "ink", op: "laser", pid: me.pid, name: me.name, ...dot }, (p) => p.admitted && p.pid !== me.pid);
+        return;
+      }
+      case "open": {
+        if (me.role !== "host" && me.pid !== sharer.pid) return;
+        const open = !!msg.on;
+        if (open === this.ink.open) return;
+        this.ink.open = open;
+        await save();
+        this.broadcastState();
+        this.broadcast({ t: "notice", text: open ? `${me.name} let everyone draw on the shared screen.` : `${me.name} turned off drawing for others.` }, (p) => p.admitted && p.pid !== me.pid);
+        return;
+      }
+    }
   }
 
   private closeAll(code: number, reason: string) {
@@ -417,6 +493,9 @@ export class Room extends DurableObject<Env> {
         this.broadcast({ t: "react", pid: me.pid, name: me.name, emoji });
         return;
       }
+      case "ink":
+        await this.onInk(me, msg);
+        return;
       case "stats": {
         const now = Date.now();
         const secs = me.lastStatsAt ? (now - me.lastStatsAt) / 1000 : 30;
