@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Subject } from "rxjs";
 import { type Seat, saveSeat } from "../api";
+import type { Stroke } from "./ink";
 import type { CaptionLine, ChatMsg, LobbyPerson, PersonView, Phase, RoomView } from "./types";
 
 export interface Reaction {
@@ -32,7 +34,19 @@ export interface RoomSocket {
   send: (msg: Record<string, unknown>) => void;
   leave: () => void;
   reactionCount: number;
+  ink: Stroke[];
 }
+
+export interface LaserDot {
+  pid: string;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+}
+
+// Laser pointer dots arrive many times a second; they go straight to the drawing layer, not React state.
+export const laser$ = new Subject<LaserDot>();
 
 let nextId = 1;
 
@@ -54,6 +68,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
   const [mediaToken, setMediaToken] = useState<string | null>(seat.host ? seat.token : (seat.memberToken ?? null));
   const [mutedBy, setMutedBy] = useState<RoomSocket["mutedBy"]>(null);
   const [gifKey, setGifKey] = useState<string | null>(null);
+  const [ink, setInk] = useState<Stroke[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
   // The room forgets a person's tracks when their socket drops, so the last list goes out again after
   // every reconnect. Without it others lost our video and sound until we toggled something.
@@ -118,6 +133,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
             }
             if (m.chat) setChat(m.chat);
             if (typeof m.gifKey === "string") setGifKey(m.gifKey);
+            if (Array.isArray(m.ink)) setInk(m.ink);
             setPhase(m.you.admitted ? "in" : "lobby");
             if (m.you.admitted && lastTracks.current && ws.readyState === 1) ws.send(lastTracks.current);
             break;
@@ -164,6 +180,12 @@ export function useRoomSocket(seat: Seat): RoomSocket {
             break;
           case "notice":
             notice(m.text);
+            break;
+          case "ink":
+            if (m.op === "add") setInk((s) => (s.some((x) => x.id === m.stroke.id) ? s : [...s, m.stroke]));
+            else if (m.op === "remove") setInk((s) => s.filter((x) => x.id !== m.id));
+            else if (m.op === "clear") setInk([]);
+            else if (m.op === "laser") laser$.next({ pid: m.pid, name: m.name, color: m.color, x: m.x, y: m.y });
             break;
           case "rejected":
             doneRef.current = true;
@@ -242,5 +264,6 @@ export function useRoomSocket(seat: Seat): RoomSocket {
     send,
     leave,
     reactionCount,
+    ink,
   };
 }

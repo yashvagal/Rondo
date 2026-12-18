@@ -22,6 +22,7 @@ export interface RoomView {
   recording: null | { startedAt: number };
   transcript: boolean;
   cap: "ok" | "warn" | "stop_new" | "halt";
+  ink?: boolean; // everyone may draw on the shared screen
 }
 
 export interface LobbyPerson {
