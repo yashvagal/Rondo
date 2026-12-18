@@ -30,6 +30,7 @@ export interface RoomSocket {
   gifKey: string | null;
   mutedBy: { by: string; at: number } | null;
   send: (msg: Record<string, unknown>) => void;
+  leave: () => void;
   reactionCount: number;
 }
 
@@ -71,6 +72,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
     let attempt = 0;
     let timer = 0;
     let ping = 0;
+    let lastHeard = Date.now();
 
     const connect = () => {
       const s = seatRef.current;
@@ -79,9 +81,27 @@ export function useRoomSocket(seat: Seat): RoomSocket {
       wsRef.current = ws;
       ws.onopen = () => {
         attempt = 0;
-        ping = window.setInterval(() => ws.readyState === 1 && ws.send(JSON.stringify({ t: "ping" })), 25_000);
+        lastHeard = Date.now();
+        ping = window.setInterval(() => {
+          // The room answers every ping. After a laptop sleeps or Wi-Fi switches, a socket can stay
+          // "open" while nothing gets through, so the call froze with no reconnect. Two missed answers
+          // means it is dead: drop it and connect again.
+          if (Date.now() - lastHeard > 60_000) {
+            ws.onclose = null;
+            ws.onmessage = null;
+            try {
+              ws.close();
+            } catch {}
+            clearInterval(ping);
+            setPhase((p) => (p === "in" || p === "lobby" ? p : "connecting"));
+            timer = window.setTimeout(connect, 300);
+            return;
+          }
+          if (ws.readyState === 1) ws.send(JSON.stringify({ t: "ping" }));
+        }, 25_000);
       };
       ws.onmessage = (ev) => {
+        lastHeard = Date.now();
         let m: Record<string, any>;
         try {
           m = JSON.parse(ev.data);
@@ -186,6 +206,13 @@ export function useRoomSocket(seat: Seat): RoomSocket {
     };
   }, [notice]);
 
+  // Leaving closes the socket, so the room drops us at once. Before, the end screen kept the socket open
+  // and everyone else still saw us in the call.
+  const leave = useCallback(() => {
+    doneRef.current = true;
+    wsRef.current?.close(1000, "leave");
+  }, []);
+
   const send = useCallback((msg: Record<string, unknown>) => {
     const ws = wsRef.current;
     const text = JSON.stringify(msg);
@@ -213,6 +240,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
     gifKey,
     mutedBy,
     send,
+    leave,
     reactionCount,
   };
 }
