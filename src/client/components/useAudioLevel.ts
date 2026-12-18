@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import { wakeAudio } from "../media/wake";
 
 let ctx: AudioContext | null = null;
 export function audioCtx() {
-  if (!ctx) ctx = new AudioContext();
-  if (ctx.state === "suspended") ctx.resume().catch(() => undefined);
+  if (!ctx) {
+    ctx = new AudioContext();
+    wakeAudio(ctx);
+  }
   return ctx;
 }
 

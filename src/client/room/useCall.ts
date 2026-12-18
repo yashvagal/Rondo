@@ -4,6 +4,7 @@ import { combineLatest, of, switchMap } from "rxjs";
 import type { Local } from "../media/local";
 import { SelfRecorder } from "../media/recorder";
 import { bytesReceived } from "../media/stats";
+import { wakeAudio } from "../media/wake";
 import type { TrackMeta } from "./types";
 
 // Video goes up in three layers so each viewer pulls only the size it shows (small tiles take the
@@ -115,6 +116,7 @@ export function useCall(opts: {
   useEffect(() => {
     if (!rec || !active) return;
     const ctx = new AudioContext();
+    const sleep = wakeAudio(ctx);
     const dest = ctx.createMediaStreamDestination();
     let source: MediaStreamAudioSourceNode | null = null;
     const sub = local.mic.broadcastTrack$.subscribe((track) => {
@@ -131,6 +133,7 @@ export function useCall(opts: {
     return () => {
       recorder.stop();
       sub.unsubscribe();
+      sleep();
       setTimeout(() => ctx.close().catch(() => undefined), 1500);
     };
   }, [rec, active, local, onNotice]);
