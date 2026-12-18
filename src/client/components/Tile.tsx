@@ -80,7 +80,7 @@ export function Tile(props: {
   fill?: boolean;
 }) {
   const speaking = useSpeaking(props.audio, props.micOn && !props.screen);
-  const label = `${props.name}${props.you ? " (you)" : ""}${props.screen ? "'s screen" : ""}`;
+  const label = props.screen ? (props.you ? "Your screen" : `${props.name}'s screen`) : `${props.name}${props.you ? " (you)" : ""}`;
   return (
     <div className={`tile ${speaking ? "speaking" : ""} ${props.you ? "you" : ""} ${props.screen ? "screen" : ""} ${props.fill ? "fill" : ""}`} aria-label={label}>
       {props.showVideo && props.video ? (

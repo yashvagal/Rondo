@@ -1,5 +1,5 @@
 /* Drawing on a shared screen (src/client/pages/Ink.tsx) and the sharer's "Others can draw" switch. */
-.pill-switch { display: inline-flex; align-items: center; gap: 8px; padding-left: 10px; border-left: 1px solid var(--border); color: var(--muted); font-size: 13px; cursor: pointer; }
+.pill-switch { display: inline-flex; align-items: center; gap: 8px; padding-left: 10px; border-left: 1px solid var(--border); color: var(--muted); font-size: 13px; }
 .is-main { position: relative; }
 
 .ink { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
