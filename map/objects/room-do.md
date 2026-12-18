@@ -17,3 +17,8 @@ hibernation. Tags: `person`, `adapter`, `tap`.
   screen as frozen tiles and a reconnect could show someone twice.
 - A reconnecting socket starts with no tracks; the browser sends its last `tracks` message again after
   each `welcome` (`src/client/room/useRoomSocket.ts`).
+- Browser side (Dec 18, `useRoomSocket.ts`): `leave()` closes the socket when the call is over for that
+  person (called from `Call.tsx`), so the room drops them at once. A watchdog drops a socket that has heard
+  nothing for 60 seconds (the room answers each 25-second ping with `pong`) and connects again.
+- The room does not answer a browser-started close handshake (no `ws.close()` in `webSocketClose`); the
+  browser's `leave()` and watchdog don't wait for it.
