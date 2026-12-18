@@ -363,8 +363,9 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   useEffect(() => {
     if (!over) return;
     local.release();
+    rs.leave();
     clearSeat(seat.code);
-  }, [over, local, seat.code]);
+  }, [over, local, seat.code, rs.leave]);
 
   const leave = () => {
     setLeft(true);
