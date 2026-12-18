@@ -35,6 +35,8 @@ export interface RoomSocket {
   leave: () => void;
   reactionCount: number;
   ink: Stroke[];
+  // A host asked you to unmute, or turned screen sharing off while you were sharing.
+  hostAsk: { kind: "unmute" | "stopShare"; by: string; at: number } | null;
 }
 
 export interface LaserDot {
@@ -69,6 +71,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
   const [mutedBy, setMutedBy] = useState<RoomSocket["mutedBy"]>(null);
   const [gifKey, setGifKey] = useState<string | null>(null);
   const [ink, setInk] = useState<Stroke[]>([]);
+  const [hostAsk, setHostAsk] = useState<RoomSocket["hostAsk"]>(null);
   const wsRef = useRef<WebSocket | null>(null);
   // The room forgets a person's tracks when their socket drops, so the last list goes out again after
   // every reconnect. Without it others lost our video and sound until we toggled something.
@@ -178,6 +181,15 @@ export function useRoomSocket(seat: Seat): RoomSocket {
           case "muted":
             setMutedBy({ by: m.by, at: Date.now() });
             break;
+          case "askUnmute":
+            setHostAsk({ kind: "unmute", by: m.by, at: Date.now() });
+            break;
+          case "stopShare":
+            setHostAsk({ kind: "stopShare", by: m.by, at: Date.now() });
+            break;
+          case "role":
+            setYou((y) => (y ? { ...y, role: m.role } : y));
+            break;
           case "notice":
             notice(m.text);
             break;
@@ -265,5 +277,6 @@ export function useRoomSocket(seat: Seat): RoomSocket {
     leave,
     reactionCount,
     ink,
+    hostAsk,
   };
 }

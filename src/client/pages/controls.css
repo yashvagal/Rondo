@@ -1,0 +1,31 @@
+/* Host and people controls (src/client/pages/PeoplePane.tsx and Call.tsx): person menus, lobby notes,
+   raised hands, private chat, the spotlight chip and a host's "please unmute" card. */
+.person { position: relative; }
+.people-list .person.menu-open { background: var(--surface-2); }
+.person-menu { top: calc(100% - 4px); bottom: auto; left: auto; right: 6px; transform: none; min-width: 230px; z-index: 30; }
+.menu > button.danger { color: var(--danger); }
+.tile-more { position: relative; display: inline-block; }
+.lobby-note { margin-top: 2px; font-size: 12.5px; font-style: italic; color: var(--text); overflow-wrap: anywhere; }
+.hands-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hands-head .group-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+
+.private-tag { font-size: 11.5px; font-weight: 600; color: var(--accent-ink); padding: 0 4px; }
+.bubble.private { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.msg-group.mine .bubble.private { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--on-accent) 35%, transparent); }
+.private-chip { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 12px; border-radius: 999px; font-size: 13px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.private-chip .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-off { margin: 0; padding: 10px 4px; text-align: center; }
+
+.spot-chip {
+  position: absolute; left: 16px; bottom: 16px; z-index: 13; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 32px);
+  padding: 4px 12px; border-radius: 999px; background: var(--overlay); color: var(--tile-text); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+}
+.spot-chip svg { color: var(--accent); }
+.ask-card {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 31; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  width: min(440px, calc(100% - 24px)); padding: 10px 10px 10px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--accent); box-shadow: var(--shadow); font-size: 14px;
+}
+.ask-card .grow { flex: 1 1 160px; min-width: 0; }
+.lobby-note-form { display: flex; gap: 8px; width: min(420px, 100%); }
+.lobby-note-form .input { flex: 1; min-width: 0; }
+.menu-toggle { cursor: default; }

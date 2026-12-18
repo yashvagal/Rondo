@@ -1,3 +1,7 @@
+import type { Allow } from "../../shared/perms";
+
+export type { Allow };
+
 export interface TrackMeta {
   sessionId: string;
   trackName: string;
@@ -8,6 +12,7 @@ export interface PersonView {
   pid: string;
   name: string;
   role: "host" | "member" | "guest";
+  cohost?: boolean;
   mic: boolean;
   cam: boolean;
   hand: number;
@@ -23,12 +28,15 @@ export interface RoomView {
   transcript: boolean;
   cap: "ok" | "warn" | "stop_new" | "halt";
   ink?: boolean; // everyone may draw on the shared screen
+  allow?: Allow; // what people who aren't hosts may do
+  spotlight?: string | null; // a host put this person on everyone's stage
 }
 
 export interface LobbyPerson {
   pid: string;
   name: string;
   since: number;
+  note?: string;
 }
 
 export interface ChatFile {
@@ -54,6 +62,8 @@ export interface ChatMsg {
   at: number;
   file?: ChatFile;
   gif?: ChatGif;
+  to?: string; // private message to this person
+  toName?: string;
 }
 
 export interface CaptionLine {

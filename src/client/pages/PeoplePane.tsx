@@ -1,0 +1,226 @@
+// The People tab and the menu for one person (also used on video tiles): private message, spotlight for
+// everyone, ask to unmute, mute, lower hand, co-host and remove.
+import { Check, Copy, Crown, Hand, MessageSquare, Mic, MicOff, MoreVertical, Search, Star, StarOff, UserCog, UserMinus, VideoOff, X } from "lucide-react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { roomLink } from "../api";
+import { Avatar } from "../components/Tile";
+import type { PersonView } from "../room/types";
+import type { RoomSocket } from "../room/useRoomSocket";
+import "./controls.css";
+
+export function CopyRoomLink({ code }: { code: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      className="btn btn-sm btn-primary"
+      style={{ width: "100%" }}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(roomLink(code));
+          setDone(true);
+          setTimeout(() => setDone(false), 1800);
+        } catch {}
+      }}
+    >
+      {done ? <Check size={16} /> : <Copy size={16} />} {done ? "Copied" : "Copy the invite link"}
+    </button>
+  );
+}
+
+const waitedFor = (since: number) => {
+  const min = Math.floor((Date.now() - since) / 60_000);
+  return min < 1 ? "Just now" : min === 1 ? "Waiting 1 min" : `Waiting ${min} min`;
+};
+
+// Closes a menu when you click or tap anywhere outside it.
+export function useOutside<T extends HTMLElement>(open: boolean, close: () => void) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) close();
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open, close]);
+  return ref;
+}
+
+export function PersonMenu(props: {
+  p: PersonView;
+  rs: RoomSocket;
+  isHost: boolean;
+  canChat: boolean;
+  onMessage: (p: PersonView) => void;
+  onDone: () => void;
+  style?: CSSProperties;
+}) {
+  const { p, rs, isHost, onDone } = props;
+  const spot = rs.room?.spotlight === p.pid;
+  const act = (msg: Record<string, unknown>) => {
+    rs.send(msg);
+    onDone();
+  };
+  return (
+    <div className="menu person-menu" role="menu" aria-label={`Options for ${p.name}`} style={props.style}>
+      {props.canChat && (
+        <button role="menuitem" onClick={() => (props.onMessage(p), onDone())}>
+          <MessageSquare size={18} /> Message privately
+        </button>
+      )}
+      {isHost && (
+        <>
+          <button role="menuitem" onClick={() => act({ t: "spotlight", pid: spot ? null : p.pid })}>
+            {spot ? <StarOff size={18} /> : <Star size={18} />} {spot ? "Remove spotlight" : "Spotlight for everyone"}
+          </button>
+          {p.mic ? (
+            <button role="menuitem" onClick={() => act({ t: "mute", pid: p.pid })}>
+              <MicOff size={18} /> Mute
+            </button>
+          ) : (
+            <button role="menuitem" onClick={() => act({ t: "askUnmute", pid: p.pid })}>
+              <Mic size={18} /> Ask to unmute
+            </button>
+          )}
+          {p.hand ? (
+            <button role="menuitem" onClick={() => act({ t: "lowerHand", pid: p.pid })}>
+              <Hand size={18} /> Lower hand
+            </button>
+          ) : null}
+          {(p.role !== "host" || p.cohost) && (
+            <button role="menuitem" onClick={() => act({ t: "cohost", pid: p.pid, on: !p.cohost })}>
+              <UserCog size={18} /> {p.cohost ? "Remove as co-host" : "Make co-host"}
+            </button>
+          )}
+          {p.role !== "host" && (
+            <button role="menuitem" className="danger" onClick={() => act({ t: "remove", pid: p.pid })}>
+              <UserMinus size={18} /> Remove from call
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function PersonRow({ p, rs, isHost, you, handNo, canChat, onMessage }: { p: PersonView; rs: RoomSocket; isHost: boolean; you: boolean; handNo?: number; canChat: boolean; onMessage: (p: PersonView) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
+  const hasMenu = !you && (isHost || canChat);
+  return (
+    <div className={`person ${open ? "menu-open" : ""}`} ref={ref}>
+      <Avatar name={p.name} seed={p.pid} />
+      <div className="person-main">
+        <div className="person-name">
+          {p.name}
+          {you ? <span className="muted"> (you)</span> : null}
+        </div>
+        {(p.role === "host" || rs.room?.spotlight === p.pid) && (
+          <div className="person-sub role">
+            {p.role === "host" && (
+              <>
+                <Crown size={12} aria-hidden="true" /> {p.cohost ? "Co-host" : "Host"}
+              </>
+            )}
+            {rs.room?.spotlight === p.pid && (
+              <>
+                <Star size={12} aria-hidden="true" /> Spotlight
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <span className="person-icons">
+        {handNo ? (
+          <span className="hand-pill" title={`Hand raised, ${handNo} in line`}>
+            <Hand size={13} aria-hidden="true" /> {handNo}
+            <span className="sr-only">Hand raised</span>
+          </span>
+        ) : null}
+        {!p.cam && <VideoOff size={16} aria-label="Camera off" />}
+        {p.mic ? <Mic size={16} aria-label="Mic on" /> : <MicOff size={16} aria-label="Muted" className="is-muted" />}
+      </span>
+      {hasMenu && (
+        <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label={`Options for ${p.name}`} aria-expanded={open} title="More options">
+          <MoreVertical className="icon" />
+        </button>
+      )}
+      {open && <PersonMenu p={p} rs={rs} isHost={isHost} canChat={canChat} onMessage={onMessage} onDone={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+export function PeoplePane({ rs, isHost, canChat, onMessage }: { rs: RoomSocket; isHost: boolean; canChat: boolean; onMessage: (p: PersonView) => void }) {
+  const [q, setQ] = useState("");
+  const room = rs.room;
+  const hands = rs.people.filter((p) => p.hand).sort((a, b) => a.hand - b.hand);
+  const handOrder = new Map(hands.map((p, i) => [p.pid, i + 1]));
+  const needle = q.trim().toLowerCase();
+  const people = rs.people.filter((p) => !needle || p.name.toLowerCase().includes(needle));
+  return (
+    <>
+      <div className="panel-body">
+        {rs.people.length > 6 && (
+          <label className="search">
+            <Search size={16} aria-hidden="true" />
+            <span className="sr-only">Find someone</span>
+            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find someone" />
+          </label>
+        )}
+        {isHost && rs.lobby.length > 0 && (
+          <section className="lobby-card" aria-label="Waiting to join">
+            <div className="lobby-head">
+              <span className="group-label">Waiting to join · {rs.lobby.length}</span>
+              {rs.lobby.length > 1 && (
+                <button className="btn btn-sm btn-primary" onClick={() => rs.send({ t: "admitAll" })}>
+                  Let everyone in
+                </button>
+              )}
+            </div>
+            {rs.lobby.map((l) => (
+              <div className="person" key={l.pid}>
+                <Avatar name={l.name} seed={l.pid} />
+                <div className="person-main">
+                  <div className="person-name">{l.name}</div>
+                  <div className="person-sub">{waitedFor(l.since)}</div>
+                  {l.note && <div className="lobby-note">"{l.note}"</div>}
+                </div>
+                <button className="btn btn-sm btn-primary" onClick={() => rs.send({ t: "admit", pid: l.pid })}>
+                  Let in
+                </button>
+                <button className="icon-btn" onClick={() => rs.send({ t: "deny", pid: l.pid })} aria-label={`Don't let ${l.name} in`} title="Don't let in">
+                  <X className="icon" />
+                </button>
+              </div>
+            ))}
+          </section>
+        )}
+        {hands.length > 0 && (
+          <div className="hands-head">
+            <span className="group-label">
+              <Hand size={13} aria-hidden="true" /> Raised hands · {hands.length}
+            </span>
+            {isHost && (
+              <button className="btn btn-sm" onClick={() => rs.send({ t: "lowerAll" })}>
+                Lower all
+              </button>
+            )}
+          </div>
+        )}
+        <div className="group-label">In the call · {rs.people.length}</div>
+        <div className="people-list">
+          {people.map((p) => (
+            <PersonRow key={p.pid} p={p} rs={rs} isHost={isHost} you={p.pid === rs.you?.pid} handNo={handOrder.get(p.pid)} canChat={canChat} onMessage={onMessage} />
+          ))}
+          {people.length === 0 && <p className="small muted">No one by that name.</p>}
+        </div>
+      </div>
+      <div className="panel-foot people-foot">
+        <CopyRoomLink code={room?.code ?? ""} />
+        <p className="small muted">
+          {room?.locked ? "The meeting is locked. No one new can join." : room?.waiting ? "New people wait until a host lets them in." : "Anyone with the link joins right away."}
+        </p>
+      </div>
+    </>
+  );
+}
