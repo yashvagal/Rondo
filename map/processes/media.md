@@ -42,5 +42,10 @@
   eraser, colours, undo, clear, Save image as PNG on the device). Drawing math in `src/client/room/ink.ts`
   (picture rect inside the box, line simplifying, eraser hits); laser dots skip React state (`laser$` in
   `useRoomSocket.ts`). Room side: see objects/room-do.md.
+- People and host controls (Dec 18): `src/client/pages/PeoplePane.tsx` (People tab, `PersonMenu` also used on
+  video tiles: message privately, spotlight for everyone, ask to unmute, mute, lower hand, co-host, remove)
+  with styles in `controls.css`. Host controls in `Call.tsx` add Lower all hands, Remove the spotlight and the
+  "Let everyone" switches. A host's spotlight acts like a pin on everyone's stage unless they pinned someone
+  themselves. Private chat lives in `ChatPane` (`to`).
 - Sounds (knock, chat tick, speaker test) are WAVs built in code (`src/client/media/chime.ts`) and follow the chosen speaker.
 - Shortcuts: Ctrl/Cmd+D mic, Ctrl/Cmd+E camera, Ctrl/Cmd+Shift+H hand, Ctrl/Cmd+Shift+C chat, Esc closes (`Call.tsx`). Full screen is in More.
