@@ -21,7 +21,7 @@ import {
   Settings,
   ShieldCheck,
   Smile,
-  UserMinus,
+  Star,
   Users,
   Video,
   VideoOff,
@@ -40,11 +40,12 @@ import type { Local } from "../media/local";
 import { type StageItem, arrange, gridFor } from "../room/layout";
 import { useCall } from "../room/useCall";
 import { type RoomSocket, useRoomSocket } from "../room/useRoomSocket";
-import type { PersonView } from "../room/types";
+import type { Allow, PersonView } from "../room/types";
 import { AdjustView, Clock, Ctl, DeviceMenu, MeetingInfo, SplitCtl } from "./CallBar";
-import { ChatPane, MOD, type PanelKind, PanelShell, PeoplePane, SettingsPane } from "./CallPanels";
+import { ChatPane, MOD, type PanelKind, PanelShell, SettingsPane } from "./CallPanels";
 import { InkLayer } from "./Ink";
 import { Switch, useObs } from "./Join";
+import { PeoplePane, PersonMenu, useOutside } from "./PeoplePane";
 import { PipView, pipSupported, usePip } from "./Pip";
 import type { PartyTracks } from "partytracks/client";
 
@@ -72,41 +73,26 @@ function RemoteTile(props: {
   audio: MediaStreamTrack | null;
   width: number;
   screen?: boolean;
-  isHost: boolean;
-  send: RoomSocket["send"];
   pinned: boolean;
   onPin?: () => void;
   fill?: boolean;
+  menu?: (close: () => void) => ReactNode;
 }) {
   const { p, pt, screen } = props;
   const meta = screen ? p.tracks.screen : p.tracks.cam;
   const saver = useObs(dataSaver$, dataSaver$.value);
   const video = usePulledVideo(pt, screen || p.cam ? meta : undefined, saver ? "l" : ridFor(props.width), !screen);
   useStageVideo(`${screen ? "screen" : "person"}:${p.pid}`, video);
-  const [menu, setMenu] = useState(false);
-  const hostMenu =
-    props.isHost && !screen ? (
-      <span style={{ position: "relative", display: "inline-block" }}>
-        <button className="icon-btn" style={{ background: "var(--overlay)", color: "var(--tile-text)" }} onClick={() => setMenu((m) => !m)} aria-label={`Host actions for ${p.name}`} aria-expanded={menu}>
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const ref = useOutside<HTMLSpanElement>(open, close);
+  const tileMenu =
+    props.menu && !screen ? (
+      <span className="tile-more" ref={ref}>
+        <button className="icon-btn" style={{ background: "var(--overlay)", color: "var(--tile-text)" }} onClick={() => setOpen((m) => !m)} aria-label={`Options for ${p.name}`} aria-expanded={open}>
           <MoreVertical className="icon" />
         </button>
-        {menu && (
-          <div className="menu" style={{ bottom: "auto", top: 42, left: 0, transform: "none", minWidth: 200 }} onMouseLeave={() => setMenu(false)}>
-            <button onClick={() => (props.send({ t: "mute", pid: p.pid }), setMenu(false))} disabled={!p.mic}>
-              <MicOff size={18} /> Mute
-            </button>
-            {p.hand ? (
-              <button onClick={() => (props.send({ t: "lowerHand", pid: p.pid }), setMenu(false))}>
-                <Hand size={18} /> Lower hand
-              </button>
-            ) : null}
-            {p.role !== "host" && (
-              <button onClick={() => (props.send({ t: "remove", pid: p.pid }), setMenu(false))}>
-                <UserMinus size={18} /> Remove from call
-              </button>
-            )}
-          </div>
-        )}
+        {open && props.menu(close)}
       </span>
     ) : undefined;
   return (
@@ -121,7 +107,7 @@ function RemoteTile(props: {
       screen={screen}
       pinned={props.pinned}
       onPin={props.onPin}
-      menu={hostMenu}
+      menu={tileMenu}
       fill={props.fill}
     />
   );
@@ -273,6 +259,10 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const [panel, setPanel] = useState<null | PanelKind>(null);
   const [menu, setMenu] = useState<null | Menu>(null);
   const [pinned, setPinned] = useState<string | null>(null);
+  const [dmTo, setDmTo] = useState<PersonView | null>(null);
+  const [ask, setAsk] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [noteSent, setNoteSent] = useState(false);
   const startedAt = useRef(Date.now());
   const maxPeople = useRef(1);
   const isHost = rs.you?.role === "host";
@@ -290,6 +280,26 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
 
   const me = rs.people.find((p) => p.pid === rs.you?.pid);
   const handUp = !!me?.hand;
+  const allow: Allow = { share: true, chat: true, react: true, unmute: true, ...rs.room?.allow };
+  const mayUnmute = isHost || allow.unmute;
+
+  // Hosts can turn unmuting off for everyone else; the room drops the mic too, this just explains why.
+  const toggleMic = () => {
+    if (!micOn && !mayUnmute) return notice("The host turned off unmuting for now. Raise your hand if you want to speak.");
+    setAsk(null);
+    local.mic.toggleBroadcasting();
+  };
+  const toggleMicRef = useRef(toggleMic);
+  toggleMicRef.current = toggleMic;
+
+  useEffect(() => {
+    if (!rs.hostAsk) return;
+    if (rs.hostAsk.kind === "unmute") setAsk(rs.hostAsk.by);
+    else {
+      local.screen.stopBroadcasting();
+      notice(`${rs.hostAsk.by} turned off screen sharing for everyone, so your share stopped.`);
+    }
+  }, [rs.hostAsk, local, notice]);
 
   useEffect(() => {
     if (rs.mutedBy) {
@@ -313,7 +323,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
       const k = e.key.toLowerCase();
       if (mod && !e.shiftKey && !e.altKey && k === "d") {
         e.preventDefault();
-        local.mic.toggleBroadcasting();
+        toggleMicRef.current();
       } else if (mod && !e.shiftKey && !e.altKey && k === "e") {
         e.preventDefault();
         local.camera.toggleBroadcasting();
@@ -443,6 +453,23 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           <p className="muted" style={{ margin: 0 }}>
             {rs.lobbyInfo?.title ?? seat.title}. Stay on this page; it moves you in by itself.
           </p>
+          <form
+            className="lobby-note-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!note.trim()) return;
+              rs.send({ t: "note", text: note });
+              setNoteSent(true);
+            }}
+          >
+            <label htmlFor="lobby-note" className="sr-only">
+              Note for the host
+            </label>
+            <input id="lobby-note" className="input" value={note} maxLength={140} onChange={(e) => (setNote(e.target.value), setNoteSent(false))} placeholder="Add a note for the host (optional)" />
+            <button className="btn" type="submit" disabled={!note.trim() || noteSent}>
+              {noteSent ? "Sent" : "Send"}
+            </button>
+          </form>
           <button className="btn" onClick={leave}>
             Leave
           </button>
@@ -453,7 +480,10 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
 
   // ---------- in the call ----------
   const selfPid = rs.you?.pid;
-  const shown = arrange(rs.people, { selfPid, pinned, speaker, view });
+  // Your own pin wins over a host's spotlight on your screen.
+  const spotlight = rs.room?.spotlight ?? null;
+  const shown = arrange(rs.people, { selfPid, pinned: pinned ?? spotlight, speaker, view });
+  const spotName = !pinned && spotlight ? rs.people.find((p) => p.pid === spotlight)?.name : undefined;
   const sharer = rs.people.find((p) => p.tracks.screen);
   const narrow = box.w < 700;
   const stripW = narrow ? 0 : 212;
@@ -475,11 +505,10 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         audio={item.kind === "screen" ? null : (remoteAudio[p.pid] ?? null)}
         width={width}
         screen={item.kind === "screen"}
-        isHost={isHost}
-        send={rs.send}
         pinned={pinned === p.pid}
         onPin={item.kind === "screen" ? undefined : () => setPinned((x) => (x === p.pid ? null : p.pid))}
         fill={fill}
+        menu={isHost || allow.chat ? (close) => <PersonMenu p={p} rs={rs} isHost={isHost} canChat={isHost || allow.chat} onMessage={openDm} onDone={close} style={{ top: 42, bottom: "auto", left: 0, transform: "none" }} /> : undefined}
       />
     );
   };
@@ -499,6 +528,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const title = room?.title ?? seat.title;
   const code = room?.code ?? seat.code;
   const togglePanel = (k: PanelKind) => (setPanel((p) => (p === k ? null : k)), setMenu(null));
+  const openDm = (p: PersonView) => (setDmTo(p), setPanel("chat"), setMenu(null));
+  const setAllow = (patch: Partial<Allow>) => rs.send({ t: "allow", allow: { ...allow, ...patch } });
   const toggleShare = () => (sharing ? local.screen.stopBroadcasting() : !sharer && local.screen.startBroadcasting());
   const toggleFullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined);
   const canFullscreen = typeof document !== "undefined" && !!document.fullscreenEnabled;
@@ -523,6 +554,26 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
               </div>
               {shown.layout === "focus" && shown.strip.length > 0 && <div className="strip">{shown.strip.map((item) => renderItem(item, narrow ? 132 : 200))}</div>}
             </>
+          )}
+
+          {spotName && (
+            <div className="spot-chip" role="status">
+              <Star size={14} aria-hidden="true" /> {spotlight === selfPid ? "A host put you in the spotlight" : `A host put ${spotName} in the spotlight`}
+            </div>
+          )}
+
+          {ask && (
+            <div className="ask-card" role="alertdialog" aria-labelledby="ask-text">
+              <span id="ask-text" className="grow">
+                {ask} is asking you to unmute.
+              </span>
+              <button className="btn btn-sm btn-primary" onClick={toggleMic}>
+                <Mic size={16} /> Unmute
+              </button>
+              <button className="btn btn-sm btn-ghost" onClick={() => setAsk(null)}>
+                Not now
+              </button>
+            </div>
           )}
 
           {shown.floatingSelf && me && (
@@ -585,8 +636,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         </div>
         {panel && (
           <PanelShell active={panel} onTab={setPanel} onClose={() => setPanel(null)} unread={rs.unread} people={rs.people.length} waiting={isHost ? rs.lobby.length : 0}>
-            {panel === "chat" && <ChatPane rs={rs} selfPid={selfPid ?? ""} code={code} token={rs.mediaToken} />}
-            {panel === "people" && <PeoplePane rs={rs} isHost={isHost} />}
+            {panel === "chat" && <ChatPane rs={rs} selfPid={selfPid ?? ""} code={code} token={rs.mediaToken} to={dmTo} onTo={setDmTo} canChat={isHost || allow.chat} />}
+            {panel === "people" && <PeoplePane rs={rs} isHost={isHost} canChat={isHost || allow.chat} onMessage={openDm} />}
             {panel === "settings" && <SettingsPane local={local} rs={rs} isHost={isHost} />}
           </PanelShell>
         )}
@@ -603,20 +654,22 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         </div>
 
         <nav className="controls" aria-label="Call controls">
-          <SplitCtl kind="mic" on={micOn} open={menu === "mic"} onMenu={() => toggle("mic")} onToggle={() => local.mic.toggleBroadcasting()} keys={MOD === "Ctrl" ? "Control+D" : "Meta+D"}>
+          <SplitCtl kind="mic" on={micOn} open={menu === "mic"} onMenu={() => toggle("mic")} onToggle={toggleMic} keys={MOD === "Ctrl" ? "Control+D" : "Meta+D"}>
             {micOn ? <Mic className="icon" /> : <MicOff className="icon" />}
           </SplitCtl>
           <SplitCtl kind="camera" on={camOn} open={menu === "camera"} onMenu={() => toggle("camera")} onToggle={() => local.camera.toggleBroadcasting()} keys={MOD === "Ctrl" ? "Control+E" : "Meta+E"}>
             {camOn ? <Video className="icon" /> : <VideoOff className="icon" />}
           </SplitCtl>
-          {canShare && (
+          {canShare && (isHost || allow.share) && (
             <Ctl className="hide-sm" label={sharing ? "Stop presenting" : sharer ? `${sharer.name} is presenting` : "Present your screen"} state={sharing ? "on" : undefined} pressed={sharing} onClick={toggleShare}>
               <MonitorUp className="icon" />
             </Ctl>
           )}
-          <Ctl label="Reactions" onClick={() => toggle("react")} pressed={menu === "react"} expanded={menu === "react"}>
-            <Smile className="icon" />
-          </Ctl>
+          {(isHost || allow.react) && (
+            <Ctl label="Reactions" onClick={() => toggle("react")} pressed={menu === "react"} expanded={menu === "react"}>
+              <Smile className="icon" />
+            </Ctl>
+          )}
           <Ctl className="hide-sm" label={handUp ? "Lower your hand" : "Raise your hand"} keys={MOD === "Ctrl" ? "Control+Shift+H" : "Meta+Shift+H"} state={handUp ? "on" : undefined} pressed={handUp} onClick={() => rs.send({ t: "hand", up: !handUp })}>
             <Hand className="icon" />
           </Ctl>
@@ -697,6 +750,29 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             <button onClick={() => (rs.send({ t: "muteAll" }), setMenu(null))} disabled={!rs.people.some((p) => p.mic && p.pid !== selfPid)}>
               <MicOff size={18} /> Mute everyone else
             </button>
+            <button onClick={() => (rs.send({ t: "lowerAll" }), setMenu(null))} disabled={!rs.people.some((p) => p.hand)}>
+              <Hand size={18} /> Lower all hands
+            </button>
+            {spotlight && (
+              <button onClick={() => (rs.send({ t: "spotlight", pid: null }), setMenu(null))}>
+                <Star size={18} /> Remove the spotlight
+              </button>
+            )}
+            <div className="menu-rule" />
+            <div className="menu-label">Let everyone</div>
+            {(
+              [
+                ["share", "Share their screen"],
+                ["chat", "Send chat messages"],
+                ["react", "Send reactions"],
+                ["unmute", "Unmute themselves"],
+              ] as const
+            ).map(([k, label]) => (
+              <div key={k} className="menu-toggle">
+                <span className="menu-text">{label}</span>
+                <Switch id={`allow-${k}`} checked={allow[k]} onChange={(v) => setAllow({ [k]: v })} label={label} />
+              </div>
+            ))}
           </div>
         )}
         {menu === "more" && (
@@ -714,7 +790,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
                 <PictureInPicture2 size={18} /> {pip.win ? "Close picture-in-picture" : "Picture-in-picture"}
               </button>
             )}
-            {canShare && (
+            {canShare && (isHost || allow.share) && (
               <button className="show-sm" onClick={() => (toggleShare(), setMenu(null))}>
                 <MonitorUp size={18} /> {sharing ? "Stop presenting" : "Present your screen"}
               </button>
