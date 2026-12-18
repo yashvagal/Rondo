@@ -2,10 +2,12 @@
 // this graph come from Cloudflare's open-source meeting demo, which adapted it from Jitsi Meet; both are
 // Apache 2.0 and RNNoise itself is BSD-3-Clause (see PROVENANCE.md and THIRD_PARTY_NOTICES.md).
 import { Observable } from "rxjs";
+import { wakeAudio } from "./wake";
 
 export function noiseSuppression(track: MediaStreamTrack): Observable<MediaStreamTrack> {
   return new Observable<MediaStreamTrack>((subscriber) => {
     const ctx = new AudioContext({ sampleRate: 48000 });
+    const sleep = wakeAudio(ctx);
     const source = ctx.createMediaStreamSource(new MediaStream([track]));
     const dest = ctx.createMediaStreamDestination();
     const out = dest.stream.getAudioTracks()[0];
@@ -26,6 +28,7 @@ export function noiseSuppression(track: MediaStreamTrack): Observable<MediaStrea
     subscriber.next(out);
     subscriber.add(() => {
       closed = true;
+      sleep();
       node?.port?.close();
       node?.disconnect();
       source.disconnect();
