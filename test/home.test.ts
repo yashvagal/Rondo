@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addToCalendarUrl, firstName, greeting, groupByDay, nextUp, parseJoinCode, startsIn, todayLine, usageWord } from "../src/client/pages/homeLogic";
+import { addToCalendarUrl, firstName, greeting, groupByDay, limitWeek, nextUp, parseJoinCode, startsIn, todayLine, usageWord } from "../src/client/pages/homeLogic";
 
 const at = (h: number, m = 0, dayOffset = 0) => new Date(2026, 11, 18 + dayOffset, h, m).getTime();
 const item = (key: string, start: number, mins = 30) => ({ key, title: key, startAt: start, endAt: start + mins * 60000, who: "" });
@@ -70,5 +70,15 @@ describe("usage word", () => {
   it("names each state", () => {
     expect(usageWord("ok").word).toBe("All good");
     expect(usageWord("halt").tone).toBe("stop");
+  });
+});
+
+describe("limitWeek", () => {
+  const g = (label: string, n: number) => ({ label, items: Array.from({ length: n }, (_, i) => `${label}${i}`) });
+  it("keeps the first meetings and their day labels", () => {
+    const out = limitWeek([g("Mon", 3), g("Tue", 4), g("Wed", 2)], 5);
+    expect(out).toEqual([{ label: "Mon", items: ["Mon0", "Mon1", "Mon2"] }, { label: "Tue", items: ["Tue0", "Tue1"] }]);
+    expect(limitWeek([g("Mon", 2)], 12)).toEqual([g("Mon", 2)]);
+    expect(limitWeek([g("Mon", 2)], 0)).toEqual([]);
   });
 });

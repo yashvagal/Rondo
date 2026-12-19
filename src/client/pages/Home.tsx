@@ -6,7 +6,7 @@ import { ThemeToggle } from "../components/ThemeToggle";
 import "./home.css";
 import { SwapMeet } from "./SwapMeet";
 import { TranscriptSearch } from "./TranscriptSearch";
-import { PERSONAL_TITLE, type WeekItem, addToCalendarUrl, firstName, greeting, groupByDay, nextUp, parseJoinCode, startsIn, todayLine, usageWord } from "./homeLogic";
+import { PERSONAL_TITLE, WEEK_PREVIEW, type WeekItem, addToCalendarUrl, firstName, greeting, groupByDay, limitWeek, nextUp, parseJoinCode, startsIn, todayLine, usageWord } from "./homeLogic";
 
 interface RoomRow {
   code: string;
@@ -532,6 +532,7 @@ export function Home() {
   const [joinErr, setJoinErr] = useState("");
   const [tab, setTab] = useState<Tab>("recordings");
   const [allRooms, setAllRooms] = useState(false);
+  const [allWeek, setAllWeek] = useState(false);
   const [personal, setPersonal] = useState<string | null>(() => pref<string | null>("personalRoom", null));
   const [now, setNow] = useState(() => Date.now());
   const madePersonal = useRef(false);
@@ -712,6 +713,9 @@ export function Home() {
     [bookings, calItems],
   );
   const week = groupByDay(items, now);
+  // The week can run long; show the next dozen meetings and keep the rest one tap away.
+  const weekCount = week.reduce((n, g) => n + g.items.length, 0);
+  const shownWeek = allWeek ? week : limitWeek(week, WEEK_PREVIEW);
   const next = nextUp(items, now);
   const weekLoading = bookings === null || calItems === null;
 
@@ -727,7 +731,15 @@ export function Home() {
   const startButton = (it: Item, dark = false) => {
     const live = it.startAt <= now && it.endAt > now;
     const cls = `btn btn-sm ${live || dark ? "btn-primary" : ""}`;
-    const label = it.kind === "calla" ? (live ? "Join now" : "Start") : live ? "Join now" : "Start in Rondo";
+    // "Start in Rondo" shortens to "Start" on phones so a meeting fits on one line.
+    const label =
+      it.kind === "calla" || live ? (
+        live ? "Join now" : "Start"
+      ) : (
+        <>
+          Start<span className="hide-sm"> in Rondo</span>
+        </>
+      );
     return it.kind === "calla" ? (
       <a className={cls} href={`/h/${it.b.code}`}>
         {label}
@@ -742,7 +754,7 @@ export function Home() {
     const url = it.kind === "calla" ? it.b.joinUrl : it.e.joinUrl;
     const where = it.kind === "calla" ? it.b.location : it.e.location;
     return url ? (
-      <a className="icon-btn" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${where} link`} title={`Open the ${where} link`}>
+      <a className="icon-btn h-out" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${where} link`} title={`Open the ${where} link`}>
         <ExternalLink size={16} />
       </a>
     ) : null;
@@ -900,7 +912,7 @@ export function Home() {
           )}
           {weekLoading && <p className="small muted">Loading...</p>}
           {!weekLoading && week.length === 0 && (feeds?.length || me?.callaLinked) ? <p className="small muted h-quiet">Nothing in the next 7 days.</p> : null}
-          {week.map((g) => (
+          {shownWeek.map((g) => (
             <div className="h-day" key={g.label}>
               <h3>{g.label}</h3>
               {g.items.map((it) => {
@@ -925,6 +937,11 @@ export function Home() {
               })}
             </div>
           ))}
+          {weekCount > WEEK_PREVIEW && (
+            <button className="link-btn h-more" onClick={() => setAllWeek((v) => !v)}>
+              {allWeek ? "Show fewer" : `Show all ${weekCount} meetings`}
+            </button>
+          )}
           <div className="h-setup">
             {feeds && feeds.length === 0 && <ConnectCalendar me={me} onDone={load} />}
             {me?.admin && !me.callaLinked && <ConnectCalla />}
@@ -1005,6 +1022,85 @@ export function Home() {
             )}
           </section>
 
+          <section className="h-card h-files" id="recordings" aria-label="Recordings, transcripts and files">
+            <div className="h-card-head">
+              <div className="h-tabs" role="tablist" aria-label="Saved from calls">
+                {(
+                  [
+                    ["recordings", "Recordings", recordings.length],
+                    ["transcripts", "Transcripts", transcripts.length],
+                    ["files", "Files", files.length],
+                  ] as const
+                ).map(([id, label, n]) => (
+                  <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="h-tabpanel" className="h-tab" onClick={() => setTab(id)}>
+                    {label} {n ? <span className="h-count">{n}</span> : null}
+                  </button>
+                ))}
+              </div>
+              <span className="small muted">Kept 30 days</span>
+            </div>
+            {me?.privateDomain && (
+              <p className="banner">
+                You're signed in with a Nightingale address, so meeting notes go only to the Nightingale workspace in Cairn, never to Studiko. Don't record, caption or share files about patient or study data: recordings and shared files are stored with Cloudflare and aren't covered by a BAA.
+              </p>
+            )}
+            <div id="h-tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+              {recs === null && <p className="small muted">Loading...</p>}
+              {tab === "recordings" && recs && recordings.length === 0 && <p className="small muted h-quiet">Nothing recorded yet. Press Record in a call; everyone's audio is saved as its own file.</p>}
+              {tab === "transcripts" && recs && transcripts.length === 0 && <p className="small muted h-quiet">No transcripts yet. Turn on Live captions (Minuet) in a call and the transcript is saved here when the call ends.</p>}
+              {tab === "transcripts" && transcripts.length > 0 && <TranscriptSearch when={when} />}
+              {tab === "files" && files.length === 0 && <p className="small muted h-quiet">No files shared in chat in the last 30 days.</p>}
+              {(tab === "recordings" ? recordings : tab === "transcripts" ? transcripts : []).map((r) => {
+                const tracks = recs?.tracks.filter((t) => t.rec_id === r.id) ?? [];
+                return (
+                  <div className="h-item" key={r.id}>
+                    <div className="h-item-main">
+                      <span className="h-item-title">{r.title}</span>
+                      <span className="h-item-sub">
+                        {when(r.started_at)} · {mb(r.bytes)} · removed {shortDate(r.expires_at)}
+                      </span>
+                    </div>
+                    <div className="h-item-actions">
+                      {r.transcript_key && (
+                        <a className="btn btn-sm" href={`/api/host/recordings/${r.id}/transcript`}>
+                          <FileText size={16} /> Transcript
+                        </a>
+                      )}
+                      {tab === "recordings" &&
+                        tracks.map((t) => (
+                          <a className="btn btn-sm" key={t.pid} href={`/api/host/recordings/${r.id}/${t.pid}`} title={`${t.name}, ${mb(t.bytes)}`}>
+                            <Download size={16} /> {t.name}
+                          </a>
+                        ))}
+                      <button className="btn btn-sm btn-ghost" onClick={() => removeRec(r.id)} aria-label={pendingDelete === r.id ? "Tap again to delete for good" : `Delete ${r.title}`}>
+                        <Trash2 size={16} /> {pendingDelete === r.id ? "Tap again to delete" : ""}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              {tab === "files" &&
+                files.map((f) => (
+                  <div className="h-item" key={f.id}>
+                    <div className="h-item-main">
+                      <span className="h-item-title">{f.name}</span>
+                      <span className="h-item-sub">
+                        {f.roomTitle} · {f.by} · {mb(f.bytes)} · removed {shortDate(f.expiresAt)}
+                      </span>
+                    </div>
+                    <div className="h-item-actions">
+                      <a className="btn btn-sm" href={f.url} download={f.name}>
+                        <Download size={16} /> Download
+                      </a>
+                      <button className="btn btn-sm btn-ghost" onClick={() => removeFile(f.id)} aria-label={pendingDelete === `f-${f.id}` ? "Tap again to delete for good" : `Delete ${f.name}`}>
+                        <Trash2 size={16} /> {pendingDelete === `f-${f.id}` ? "Tap again to delete" : ""}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </section>
+
           {me?.admin && me.gifsReady === false && (
             <section className="h-card">
               <GifSetup onDone={load} />
@@ -1022,85 +1118,6 @@ export function Home() {
           )}
         </div>
       </div>
-
-      <section className="h-card h-files" id="recordings" aria-label="Recordings, transcripts and files">
-        <div className="h-card-head">
-          <div className="h-tabs" role="tablist" aria-label="Saved from calls">
-            {(
-              [
-                ["recordings", "Recordings", recordings.length],
-                ["transcripts", "Transcripts", transcripts.length],
-                ["files", "Files", files.length],
-              ] as const
-            ).map(([id, label, n]) => (
-              <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="h-tabpanel" className="h-tab" onClick={() => setTab(id)}>
-                {label} {n ? <span className="h-count">{n}</span> : null}
-              </button>
-            ))}
-          </div>
-          <span className="small muted">Kept 30 days</span>
-        </div>
-        {me?.privateDomain && (
-          <p className="banner">
-            You're signed in with a Nightingale address, so meeting notes go only to the Nightingale workspace in Cairn, never to Studiko. Don't record, caption or share files about patient or study data: recordings and shared files are stored with Cloudflare and aren't covered by a BAA.
-          </p>
-        )}
-        <div id="h-tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-          {recs === null && <p className="small muted">Loading...</p>}
-          {tab === "recordings" && recs && recordings.length === 0 && <p className="small muted h-quiet">Nothing recorded yet. Press Record in a call; everyone's audio is saved as its own file.</p>}
-          {tab === "transcripts" && recs && transcripts.length === 0 && <p className="small muted h-quiet">No transcripts yet. Turn on Live captions (Minuet) in a call and the transcript is saved here when the call ends.</p>}
-          {tab === "transcripts" && transcripts.length > 0 && <TranscriptSearch when={when} />}
-          {tab === "files" && files.length === 0 && <p className="small muted h-quiet">No files shared in chat in the last 30 days.</p>}
-          {(tab === "recordings" ? recordings : tab === "transcripts" ? transcripts : []).map((r) => {
-            const tracks = recs?.tracks.filter((t) => t.rec_id === r.id) ?? [];
-            return (
-              <div className="h-item" key={r.id}>
-                <div className="h-item-main">
-                  <span className="h-item-title">{r.title}</span>
-                  <span className="h-item-sub">
-                    {when(r.started_at)} · {mb(r.bytes)} · removed {shortDate(r.expires_at)}
-                  </span>
-                </div>
-                <div className="h-item-actions">
-                  {r.transcript_key && (
-                    <a className="btn btn-sm" href={`/api/host/recordings/${r.id}/transcript`}>
-                      <FileText size={16} /> Transcript
-                    </a>
-                  )}
-                  {tab === "recordings" &&
-                    tracks.map((t) => (
-                      <a className="btn btn-sm" key={t.pid} href={`/api/host/recordings/${r.id}/${t.pid}`} title={`${t.name}, ${mb(t.bytes)}`}>
-                        <Download size={16} /> {t.name}
-                      </a>
-                    ))}
-                  <button className="btn btn-sm btn-ghost" onClick={() => removeRec(r.id)} aria-label={pendingDelete === r.id ? "Tap again to delete for good" : `Delete ${r.title}`}>
-                    <Trash2 size={16} /> {pendingDelete === r.id ? "Tap again to delete" : ""}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-          {tab === "files" &&
-            files.map((f) => (
-              <div className="h-item" key={f.id}>
-                <div className="h-item-main">
-                  <span className="h-item-title">{f.name}</span>
-                  <span className="h-item-sub">
-                    {f.roomTitle} · {f.by} · {mb(f.bytes)} · removed {shortDate(f.expiresAt)}
-                  </span>
-                </div>
-                <div className="h-item-actions">
-                  <a className="btn btn-sm" href={f.url} download={f.name}>
-                    <Download size={16} /> Download
-                  </a>
-                  <button className="btn btn-sm btn-ghost" onClick={() => removeFile(f.id)} aria-label={pendingDelete === `f-${f.id}` ? "Tap again to delete for good" : `Delete ${f.name}`}>
-                    <Trash2 size={16} /> {pendingDelete === `f-${f.id}` ? "Tap again to delete" : ""}
-                  </button>
-                </div>
-              </div>
-            ))}
-        </div>
-      </section>
       </main>
     </div>
   );

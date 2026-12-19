@@ -55,6 +55,20 @@ export function groupByDay<T extends WeekItem>(items: T[], now: number): { label
   return out.map(({ label, items: list }) => ({ label, items: list }));
 }
 
+export const WEEK_PREVIEW = 12;
+
+// The first `max` meetings, keeping their day groups (a day cut short keeps its label).
+export function limitWeek<T>(groups: { label: string; items: T[] }[], max: number): { label: string; items: T[] }[] {
+  const out: { label: string; items: T[] }[] = [];
+  let left = max;
+  for (const g of groups) {
+    if (left <= 0) break;
+    out.push({ label: g.label, items: g.items.slice(0, left) });
+    left -= g.items.length;
+  }
+  return out;
+}
+
 export function nextUp<T extends WeekItem>(items: T[], now: number): T | null {
   return [...items].filter((i) => i.endAt > now).sort((a, b) => a.startAt - b.startAt)[0] ?? null;
 }
