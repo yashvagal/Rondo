@@ -6,7 +6,6 @@ import { Brand } from "../components/Brand";
 import { Picker } from "../components/Picker";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { VideoEl } from "../components/Tile";
-import { mirror$ } from "../media/callPrefs";
 import { type Brand as RoomBrand, roomBrand$ } from "../media/backgrounds";
 import { getLocal } from "../media/local";
 import { useSpeakers } from "../media/speaker";
@@ -61,22 +60,16 @@ export function SpeakerSelect() {
   return <Picker label="Speaker" value={value} options={options} onChange={set} />;
 }
 
-export function EffectToggles() {
+export function NoiseToggle() {
   const local = getLocal();
   const noise = useObs(local.noise$, local.noise$.value);
   return (
-    <div>
-      <div className="toggle-row toggle-col">
-        <div style={{ fontWeight: 600 }}>Background</div>
-        <BackgroundPicker local={local} />
+    <div className="toggle-row join-noise">
+      <div>
+        <div style={{ fontWeight: 600 }}>Reduce background noise</div>
+        <div className="small muted">Keyboards, fans, traffic</div>
       </div>
-      <div className="toggle-row">
-        <div>
-          <div style={{ fontWeight: 600 }}>Reduce background noise</div>
-          <div className="small muted">Keyboards, fans, traffic</div>
-        </div>
-        <Switch id="t-noise" checked={noise} onChange={(v) => local.noise$.next(v)} label="Reduce background noise" />
-      </div>
+      <Switch id="t-noise" checked={noise} onChange={(v) => local.noise$.next(v)} label="Reduce background noise" />
     </div>
   );
 }
@@ -92,10 +85,10 @@ function Preview() {
   useObs(local.mic.broadcastTrack$, null as MediaStreamTrack | null);
   const camError = useObs(local.camera.error$, null as Error | null);
   const micError = useObs(local.mic.error$, null as Error | null);
-  const mirror = useObs(mirror$, mirror$.value);
+  const mirror = useObs(local.selfMirror$, local.selfMirror());
   const blocked = (e: Error | null) => !!e && /NotAllowed|Permission/i.test(e.name + e.message);
   return (
-    <div>
+    <div className="join-preview">
       <div className="preview">
         {camOn && camTrack ? <VideoEl track={camTrack} mirror={mirror} /> : null}
         {!camOn && (
@@ -216,23 +209,29 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
         <ThemeToggle />
       </header>
       <main className="join-main">
-        <Preview />
+        <div className="join-left">
+          <Preview />
+          <div className="join-devices">
+            <DeviceSelect kind="mic" />
+            <SpeakerSelect />
+            <DeviceSelect kind="camera" />
+          </div>
+          <NoiseToggle />
+        </div>
         <div className="join-card">
           <h1>{asHost ? "Ready when you are" : title || "Rondo meeting"}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {asHost ? "You're the host. Guests wait in the lobby until you let them in." : "You're invited. Add your name and the host lets you in."}
+          <p className="muted join-sub">
+            {asHost ? "You're the host. Guests wait in the lobby until you let them in." : "You're invited. Add your name and the host lets you in. No account needed."}
           </p>
           <form onSubmit={submit}>
             <div className="field">
               <label htmlFor="name">Your name</label>
               <input id="name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="name" required placeholder="How you'll appear" />
             </div>
-            <div className="join-devices">
-              <DeviceSelect kind="mic" />
-              <DeviceSelect kind="camera" />
+            <div className="join-bg">
+              <div className="join-bg-title">Background</div>
+              <BackgroundPicker local={local} />
             </div>
-            <SpeakerSelect />
-            <EffectToggles />
             {error && (
               <p className="banner banner-stop" role="alert" style={{ margin: 0 }}>
                 {error}
@@ -241,12 +240,6 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
             <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()}>
               {busy ? "Joining..." : asHost ? "Join as host" : "Ask to join"}
             </button>
-            {!asHost && (
-              <p className="small muted" style={{ margin: 0 }}>
-                No account needed.
-              </p>
-            )}
-            {local && null}
           </form>
         </div>
       </main>

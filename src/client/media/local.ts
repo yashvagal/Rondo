@@ -1,9 +1,10 @@
 // The browser's own microphone, camera and screen, shared by the join screen and the call.
 import { getCamera, getMic, getScreenshare } from "partytracks/client";
-import { BehaviorSubject, type Observable } from "rxjs";
+import { BehaviorSubject, type Observable, combineLatest, map } from "rxjs";
 import { pref, setPref } from "../api";
 import { type BgChoice, PICTURES, brandAllowed, isBgChoice, loadCustom, loadPicture, roomBrand$ } from "./backgrounds";
 import { backgroundEffect, setBackground } from "./blur";
+import { mirror$ } from "./callPrefs";
 import { noiseSuppression } from "./noise";
 
 export type Local = ReturnType<typeof createLocal>;
@@ -105,7 +106,12 @@ function createLocal() {
     setTimeout(() => subs.forEach((s) => s.unsubscribe()), ms);
   };
 
-  return { mic, camera, screen, bg$, noise$, micWant$, camWant$, muteMic, release, holdForHandover };
+  // Your own view is mirrored like a mirror, except with a picture behind you: then it shows the way others
+  // see it, so a company name or a sign in the picture reads the right way round.
+  const selfMirror$ = combineLatest([mirror$, bg$]).pipe(map(([m, b]) => m && (b === "none" || b === "blur")));
+  const selfMirror = () => mirror$.value && (bg$.value === "none" || bg$.value === "blur");
+
+  return { mic, camera, screen, bg$, selfMirror$, selfMirror, noise$, micWant$, camWant$, muteMic, release, holdForHandover };
 }
 
 let local: Local | null = null;

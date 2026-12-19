@@ -51,13 +51,13 @@ export function BackgroundPicker({ local }: { local: Local }) {
 
   return (
     <div className="bgp">
-      <div className="bgp-grid" role="radiogroup" aria-label="Background">
+      <div className="bgp-grid" role="radiogroup" aria-label="Background" title="Done on this device. Your own picture stays in this browser. Place photos load from Unsplash.">
         <button type="button" role="radio" aria-checked={bg === "none"} className="bgp-tile bgp-plain" onClick={() => pick("none")}>
-          <Ban size={18} aria-hidden="true" />
+          <Ban size={16} aria-hidden="true" />
           <span>None</span>
         </button>
         <button type="button" role="radio" aria-checked={bg === "blur"} className="bgp-tile bgp-plain" onClick={() => pick("blur")}>
-          <Sparkles size={18} aria-hidden="true" />
+          <Sparkles size={16} aria-hidden="true" />
           <span>Blur</span>
         </button>
         {custom ? (
@@ -71,22 +71,15 @@ export function BackgroundPicker({ local }: { local: Local }) {
           </span>
         ) : null}
         <button type="button" className="bgp-tile bgp-plain" onClick={() => file.current?.click()} aria-label={custom ? "Replace your picture" : "Use your own picture"} title="Use your own picture">
-          <ImagePlus size={18} aria-hidden="true" />
+          <ImagePlus size={16} aria-hidden="true" />
           <span>{custom ? "Replace" : "Yours"}</span>
         </button>
-        {brand && (
-          <>
-            <div className="bgp-label">Company</div>
-            {PICTURES.filter((p) => p.group === "brand" && p.id === brand).map((p) => tile(p.id, p.name, pictureThumb(p.id)))}
-          </>
-        )}
-        <div className="bgp-label">Places</div>
+        {PICTURES.filter((p) => p.group === "brand" && p.id === brand).map((p) => tile(p.id, p.name, pictureThumb(p.id)))}
         {PICTURES.filter((p) => p.group === "place").map((p) => tile(p.id, p.name, pictureThumb(p.id)))}
-        <div className="bgp-label">Drawn</div>
         {thumbs.map((p) => tile(p.id, p.name, p.src))}
       </div>
       <input ref={file} type="file" accept="image/*" hidden onChange={(e) => (onFile(e.target.files?.[0]), (e.target.value = ""))} />
-      <p className="small muted bgp-help">{note || "Done on this device. Your own picture stays in this browser. Place photos load from Unsplash."}</p>
+      {note && <p className="small bgp-help">{note}</p>}
     </div>
   );
 }

@@ -4,7 +4,6 @@
 import { Hand, Mic, MicOff, PhoneOff, Video, VideoOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Avatar, VideoEl, stageVideo$ } from "../components/Tile";
-import { mirror$ } from "../media/callPrefs";
 import type { Local } from "../media/local";
 import type { StageItem } from "../room/layout";
 import type { CaptionLine, PersonView } from "../room/types";
@@ -107,7 +106,7 @@ export function PipView(props: {
   const micOn = useObs(local.mic.isBroadcasting$, false);
   const camOn = useObs(local.camera.isBroadcasting$, false);
   const selfCam = useObs(local.camera.broadcastTrack$, null as MediaStreamTrack | null);
-  const mirror = useObs(mirror$, mirror$.value);
+  const mirror = useObs(local.selfMirror$, local.selfMirror());
   const mainPerson = props.main ? props.people.find((p) => p.pid === props.main!.pid) : undefined;
   const mainVideo = props.main ? videos[`${props.main.kind}:${props.main.pid}`] : undefined;
   const showMain = props.main?.kind === "screen" || !!mainPerson?.cam;

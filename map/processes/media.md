@@ -24,6 +24,9 @@
   settings live only in the browser's localStorage (`src/client/media/callPrefs.ts`: `rondo-mirror`, `rondo-dataSaver`,
   `rondo-soundKnock`, `rondo-soundChat`); nothing goes to the server. Host meeting toggles in Settings send the same
   `waiting`, `lock` and `muteAll` socket messages as the Host controls menu.
+- Self view (Dec 19): your own view is mirrored when "Mirror my video" is on, except while a picture background
+  is on (`selfMirror$` in `src/client/media/local.ts`), so a company name or sign reads the right way round.
+  Others always see the camera unmirrored.
 - Call screen (Dec 18): no header. The bottom bar (`Call.tsx` footer, parts in `src/client/pages/CallBar.tsx`) has
   time and title on the left; split mic and camera buttons with device menus, present, reactions, hand, More and
   Leave in the middle; meeting details, people, chat and host controls on the right. Under 860px the sides hide

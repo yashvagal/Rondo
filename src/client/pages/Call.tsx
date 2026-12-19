@@ -37,7 +37,7 @@ import { unlockAudio, useRemoteAudio } from "../components/AudioOut";
 import { BrandMark } from "../components/Brand";
 import { type Rid, Tile, usePulledVideo, useStageVideo } from "../components/Tile";
 import { useActiveSpeaker } from "../components/useAudioLevel";
-import { chatSound$, dataSaver$, knockSound$, mirror$, view$ } from "../media/callPrefs";
+import { chatSound$, dataSaver$, knockSound$, view$ } from "../media/callPrefs";
 import { playChime } from "../media/chime";
 import type { Local } from "../media/local";
 import { type StageItem, arrange, gridFor } from "../room/layout";
@@ -127,7 +127,7 @@ function SelfTile(props: { local: Local; name: string; pid: string; hand: boolea
   const cam = useObs(local.camera.broadcastTrack$, null as MediaStreamTrack | null);
   const screen = useObs(local.screen.video.broadcastTrack$, null as MediaStreamTrack | null);
   const mic = useObs(local.mic.localMonitorTrack$, null as MediaStreamTrack | null);
-  const mirror = useObs(mirror$, mirror$.value);
+  const mirror = useObs(local.selfMirror$, local.selfMirror());
   useStageVideo(`${props.screen ? "screen" : "person"}:${props.pid}`, props.screen ? screen : camOn ? cam : null);
   return (
     <Tile

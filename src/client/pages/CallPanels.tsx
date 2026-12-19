@@ -597,7 +597,7 @@ function MicMeter({ local }: { local: Local }) {
 function CameraPreview({ local }: { local: Local }) {
   const on = useObs(local.camera.isBroadcasting$, false);
   const track = useObs(local.camera.broadcastTrack$, null as MediaStreamTrack | null);
-  const mirror = useObs(mirror$, mirror$.value);
+  const mirror = useObs(local.selfMirror$, local.selfMirror());
   return (
     <div className="cam-preview">
       {on && track ? (
