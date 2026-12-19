@@ -17,7 +17,7 @@ Schema: `migrations/0001_init.sql`. Database id `6aebe3cb-2324-4f7c-b7c7-070dd2c
 | `recording_tracks` | 0001_init.sql:48 | one row per person per recording: parts and bytes | upload route `src/worker/index.ts:555` | downloads |
 
 Room list cleanup (Dec 19, `src/worker/cleanup.ts`, `roomCleanup` and `autoCleanup` in `src/worker/index.ts`):
-once a day the cron sets `rooms.archived = 1` on an admin's rooms that weren't used for 3 days and have nothing
+once a day the cron sets `rooms.archived = 1` on an admin's rooms that weren't used (or made) in the last day and have nothing
 tied to them (not the personal room, no live call, no kept recordings or chat files, no upcoming Calla booking,
 no event in a connected calendar in the next 120 days pointing at it). If any calendar can't be read, nothing is
 removed. `GET /api/host/rooms/cleanup` previews; `POST` runs it now. Archived rooms' links stop working.

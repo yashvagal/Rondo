@@ -1,4 +1,4 @@
-// Tidy the host's room list (Yash, Dec 19): a room comes off the list when it hasn't been used for a few days
+// Tidy the host's room list (Yash, Dec 19): a room comes off the list when it hasn't been used for a day
 // and nothing is tied to it. Tied means any of: the personal room, a call going on, recordings or files still
 // kept, an upcoming Calla booking, or an event in a connected calendar in the next 120 days that opens this
 // room (by its calendar room code or a Rondo link in its location). If any calendar can't be read, nothing is
@@ -8,7 +8,7 @@ import { calendarRoomCode } from "./calendar";
 import type { Env } from "./env";
 import { type GoogleClient, type GoogleLink, accessToken, mapGoogleEvents } from "./google";
 
-export const CLEANUP_GRACE_MS = 3 * 86400_000;
+export const CLEANUP_GRACE_MS = 86400_000;
 const AHEAD_MS = 120 * 86400_000;
 export const PERSONAL_TITLE = "Personal room";
 
