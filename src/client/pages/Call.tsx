@@ -44,6 +44,7 @@ import { useCall } from "../room/useCall";
 import { type RoomSocket, useRoomSocket } from "../room/useRoomSocket";
 import type { Allow, PersonView } from "../room/types";
 import { ActivitiesPane, TimerPill, pendingPolls } from "./Activities";
+import { BreakoutPill } from "./Breakout";
 import { AdjustView, Clock, Ctl, DeviceMenu, MeetingInfo, SplitCtl } from "./CallBar";
 import { MutedNudge, SignalIcon, TalkTime, useMutedNudge, usePushToTalk } from "./CallExtras";
 import { ChatPane, MOD, type PanelKind, PanelShell, SettingsPane } from "./CallPanels";
@@ -594,6 +595,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           )}
 
           <TimerPill rs={rs} onOpen={() => setPanel("activities")} />
+          <BreakoutPill rs={rs} />
 
           {talkingByKey && (
             <div className="ptt-pill" role="status">
@@ -682,7 +684,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           <PanelShell active={panel} onTab={setPanel} onClose={() => setPanel(null)} unread={rs.unread} people={rs.people.length} waiting={isHost ? rs.lobby.length : 0} pending={pendingPolls(rs.activity)}>
             {panel === "chat" && <ChatPane rs={rs} selfPid={selfPid ?? ""} code={code} token={rs.mediaToken} to={dmTo} onTo={setDmTo} canChat={isHost || allow.chat} isHost={isHost} canReact={isHost || allow.react} />}
             {panel === "people" && <PeoplePane rs={rs} isHost={isHost} canChat={isHost || allow.chat} onMessage={openDm} />}
-            {panel === "activities" && <ActivitiesPane rs={rs} isHost={isHost} canAsk={isHost || allow.chat} />}
+            {panel === "activities" && <ActivitiesPane rs={rs} isHost={isHost} canAsk={isHost || allow.chat} selfPid={selfPid ?? ""} />}
             {panel === "settings" && <SettingsPane local={local} rs={rs} isHost={isHost} />}
           </PanelShell>
         )}

@@ -219,7 +219,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (parts[2] === "rooms" && parts.length === 3) {
     if (method === "GET") {
       const rows = await env.DB.prepare(
-        `SELECT code, title, kind, created_at, last_used_at, active FROM rooms WHERE archived = 0 AND (created_by IN (${ownerMarks})${admin ? " OR created_by = 'calla'" : ""}) ORDER BY COALESCE(last_used_at, created_at) DESC LIMIT 50`,
+        `SELECT code, title, kind, created_at, last_used_at, active FROM rooms WHERE archived = 0 AND parent IS NULL AND (created_by IN (${ownerMarks})${admin ? " OR created_by = 'calla'" : ""}) ORDER BY COALESCE(last_used_at, created_at) DESC LIMIT 50`,
       )
         .bind(...owners)
         .all<RoomRow>();

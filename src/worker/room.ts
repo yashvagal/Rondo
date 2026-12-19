@@ -5,7 +5,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { num } from "./env";
-import { type TokenPayload, randomId, signToken } from "./tokens";
+import { type TokenPayload, newRoomCode, randomId, signToken } from "./tokens";
 import { addEstimate, clampReport, currentCap } from "./usage";
 import { type Speaker, decodePacket, downmixTo16k } from "./audio";
 import { logMeeting } from "./cairn";
@@ -14,6 +14,7 @@ import { MAX_STROKES, type Stroke, cleanLaser, cleanStroke, mayDraw, mayRemove }
 import { type Allow, DEFAULT_ALLOW, allowNotices, cleanAllow, cleanNote } from "../shared/perms";
 import { type Activity, EMPTY_ACTIVITY, activityFor, applyActivity } from "../shared/activity";
 import { type ReplyRef, snippet, toggleReact } from "../shared/chatExtras";
+import { cleanPlan, roomName } from "../shared/breakout";
 
 export interface TrackMeta {
   sessionId: string;
@@ -58,6 +59,8 @@ interface Meta {
   cohosts?: string[]; // pids made co-hosts; they keep it if they reconnect
   pinned?: string | null; // id of a chat message a host pinned for everyone
   board?: { by: string; name: string; open: boolean } | null; // a host's shared whiteboard; open = everyone may draw
+  breakout?: { rooms: { code: string; name: string; pids: string[]; names: string[] }[]; startedAt: number } | null; // open breakout rooms
+  parent?: { code: string; title: string }; // set on a breakout room: the main room it belongs to
 }
 
 export interface ChatFile {
@@ -149,6 +152,23 @@ export class Room extends DurableObject<Env> {
       if (!p || !p.admitted || !body?.file || this.meta?.endedAt) return new Response("not in call", { status: 409 });
       if (p.role !== "host" && !this.allow().chat) return new Response("chat is off", { status: 403 });
       await this.postChat({ id: randomId(10), pid: p.pid, name: p.name, text: "", at: Date.now(), file: body.file });
+      return new Response("ok");
+    }
+    // Breakout rooms: the main room sets each one up, can post a message to it, and brings everyone back.
+    if (url.pathname === "/breakout-init" && request.method === "POST") {
+      const b = (await request.json().catch(() => null)) as { code?: string; title?: string; parent?: { code: string; title: string } } | null;
+      if (!b?.code || !b.title || !b.parent) return new Response("bad", { status: 400 });
+      this.meta = { ...(this.meta ?? { waiting: false, locked: false, recording: null, transcript: false }), code: b.code, title: b.title, parent: b.parent, endedAt: undefined };
+      await this.saveMeta();
+      return new Response("ok");
+    }
+    if (url.pathname === "/breakout-say" && request.method === "POST") {
+      const b = (await request.json().catch(() => null)) as { text?: string; by?: string } | null;
+      if (b?.text) this.broadcast({ t: "notice", text: `${b.by ?? "The host"} to all rooms: ${b.text}` });
+      return new Response("ok");
+    }
+    if (url.pathname === "/breakout-end" && request.method === "POST") {
+      if (this.meta?.parent) this.broadcast({ t: "breakoutEnd", parent: this.meta.parent.code }, () => true);
       return new Response("ok");
     }
     if (url.pathname === "/status") {
@@ -377,6 +397,8 @@ export class Room extends DurableObject<Env> {
         spotlight: this.meta?.spotlight ?? null,
         pinned: this.pinnedView(),
         board: this.meta?.board ?? null,
+        parent: this.meta?.parent ?? null,
+        breakout: this.meta?.breakout ? { rooms: this.meta.breakout.rooms.map((r) => ({ code: r.code, name: r.name, names: p.role === "host" ? r.names : [] })), startedAt: this.meta.breakout.startedAt } : null,
       },
       people: admitted.map((x) => ({ pid: x.pid, name: x.name, role: x.role, cohost: x.cohost, mic: x.mic, cam: x.cam, hand: x.hand, tracks: x.tracks })),
       lobby: p.role === "host" ? people.filter((x) => !x.admitted).map((x) => ({ pid: x.pid, name: x.name, since: x.joinedAt, note: x.note })) : undefined,
@@ -508,6 +530,74 @@ export class Room extends DurableObject<Env> {
         this.broadcastState();
         return;
       }
+    }
+  }
+
+  private roomStub(code: string) {
+    return this.env.ROOM.get(this.env.ROOM.idFromName(code));
+  }
+
+  // People who signed in as hosts (not co-hosts) move with a host token and open the host page; everyone else
+  // gets a member token, which the breakout room lets straight in.
+  private async seatFor(code: string, p: Person) {
+    const accessHost = p.role === "host" && !p.cohost;
+    const token = await signToken(this.env.TOKEN_SECRET, { r: code, p: p.pid, n: p.name, role: accessHost ? "host" : "member", exp: Math.floor(Date.now() / 1000) + 12 * 3600 });
+    return { token, host: accessHost };
+  }
+
+  private async onBreakout(ws: WebSocket, me: Person, msg: Record<string, unknown>) {
+    const meta = this.meta;
+    if (!meta || meta.parent) return; // no rooms inside rooms
+    if (msg.op === "open") {
+      if (meta.breakout) return;
+      const people = this.people().filter((p) => p.admitted);
+      const plan = cleanPlan(msg.plan, people.map((p) => p.pid));
+      if (!plan) return;
+      const owner = await this.env.DB.prepare("SELECT created_by FROM rooms WHERE code = ?").bind(meta.code).first<{ created_by: string | null }>();
+      const rooms: NonNullable<Meta["breakout"]>["rooms"] = [];
+      for (let i = 0; i < plan.count; i++) {
+        let code = newRoomCode();
+        for (let t = 0; t < 3; t++) {
+          const r = await this.env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at, parent) VALUES (?, ?, 'named', ?, ?, ?)")
+            .bind(code, `${meta.title} · ${roomName(i)}`.slice(0, 60), owner?.created_by ?? null, Date.now(), meta.code)
+            .run();
+          if (r.meta.changes === 1) break;
+          code = newRoomCode();
+        }
+        await this.roomStub(code).fetch("https://room/breakout-init", { method: "POST", body: JSON.stringify({ code, title: `${meta.title} · ${roomName(i)}`.slice(0, 120), parent: { code: meta.code, title: meta.title } }) });
+        const inRoom = people.filter((p) => plan.assign[p.pid] === i);
+        rooms.push({ code, name: roomName(i), pids: inRoom.map((p) => p.pid), names: inRoom.map((p) => p.name) });
+      }
+      meta.breakout = { rooms, startedAt: Date.now() };
+      await this.saveMeta();
+      this.broadcastState();
+      for (const sock of this.ctx.getWebSockets("person")) {
+        const p = (sock.deserializeAttachment() as Attachment | null)?.person;
+        const room = p ? rooms.find((r) => r.pids.includes(p.pid)) : undefined;
+        if (!p || !room) continue;
+        this.send(sock, { t: "breakoutGo", code: room.code, name: room.name, title: `${meta.title} · ${room.name}`, ...(await this.seatFor(room.code, p)) });
+      }
+      return;
+    }
+    if (!meta.breakout) return;
+    if (msg.op === "visit") {
+      const room = meta.breakout.rooms.find((r) => r.code === msg.code);
+      if (room) this.send(ws, { t: "breakoutGo", code: room.code, name: room.name, title: `${meta.title} · ${room.name}`, ...(await this.seatFor(room.code, me)) });
+      return;
+    }
+    if (msg.op === "say") {
+      const text = cleanNote(msg.text);
+      if (!text) return;
+      for (const r of meta.breakout.rooms) await this.roomStub(r.code).fetch("https://room/breakout-say", { method: "POST", body: JSON.stringify({ text, by: me.name }) });
+      return;
+    }
+    if (msg.op === "close") {
+      const rooms = meta.breakout.rooms;
+      meta.breakout = null;
+      await this.saveMeta();
+      for (const r of rooms) await this.roomStub(r.code).fetch("https://room/breakout-end", { method: "POST" }).catch(() => undefined);
+      this.broadcastState();
+      this.broadcast({ t: "notice", text: `${me.name} closed the breakout rooms. Everyone is coming back.` });
     }
   }
 
@@ -736,6 +826,9 @@ export class Room extends DurableObject<Env> {
       case "board":
         await this.setBoard(me, !!msg.on);
         return;
+      case "breakout":
+        await this.onBreakout(ws, me, msg);
+        return;
       case "pin": {
         const m = typeof msg.id === "string" ? this.chat.find((x) => x.id === msg.id && !x.to) : undefined;
         if (msg.id !== null && !m) return;
@@ -888,6 +981,11 @@ export class Room extends DurableObject<Env> {
     }
     this.broadcastState(ws);
     if (remaining.filter((p) => p.admitted).length === 0) {
+      // Everyone may be away in breakout rooms; the meeting isn't over until the rooms close.
+      if (this.meta?.breakout) {
+        await this.flush();
+        return;
+      }
       if (this.meta?.recording) await this.stopRecording();
       await this.closeAdapters();
       await this.saveTranscript();

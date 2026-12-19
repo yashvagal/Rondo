@@ -52,3 +52,10 @@ hibernation. Tags: `person`, `adapter`, `tap`.
   `board: true` go to `onBoardInk` (same checks as `onInk`, the opener in the sharer's place). Closing the board
   or ending the call clears it. The stage shows it like a shared screen (`StageItem` kind `board` in
   `src/client/room/layout.ts`); a real screen share wins while both are on.
+- Breakout rooms (Dec 19): a host sends `breakout` with `op` open, visit, say or close (`onBreakout`).
+  Open takes a plan (`cleanPlan` in `src/shared/breakout.ts`, 2-10 rooms), makes one D1 `rooms` row per room
+  (kind `named`, `parent` = main code, so the host list hides them) and sets each new Room DO up through
+  `/breakout-init` (`meta.parent`). Everyone assigned gets `breakoutGo` with a seat for that room (hosts a host
+  token, others a member token); the client saves it and moves. `say` posts a notice in every room through
+  `/breakout-say`; close sends `/breakout-end`, which tells everyone in a room to go back to `meta.parent`.
+  While `meta.breakout` is open the main call does not end when it empties.

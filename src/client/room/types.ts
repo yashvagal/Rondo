@@ -32,6 +32,8 @@ export interface RoomView {
   spotlight?: string | null; // a host put this person on everyone's stage
   pinned?: { id: string; name: string; text: string } | null; // a chat message a host pinned
   board?: { by: string; name: string; open: boolean } | null; // the shared whiteboard, and whether everyone may draw
+  parent?: { code: string; title: string } | null; // this is a breakout room of that main room
+  breakout?: { rooms: { code: string; name: string; names: string[] }[]; startedAt: number } | null; // open breakout rooms (names for hosts only)
 }
 
 export interface LobbyPerson {

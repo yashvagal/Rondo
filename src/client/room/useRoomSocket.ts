@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Subject } from "rxjs";
-import { type Seat, saveSeat } from "../api";
+import { type Seat, loadSeat, saveSeat } from "../api";
 import type { ActivityView } from "../../shared/activity";
 import type { Stroke } from "./ink";
 import type { CaptionLine, ChatMsg, LobbyPerson, PersonView, Phase, RoomView } from "./types";
@@ -65,6 +65,19 @@ export interface LaserDot {
 export const laser$ = new Subject<LaserDot>();
 
 let nextId = 1;
+
+// Moving between the main room and a breakout room: the room signs a token for the other room, we keep it as
+// that room's seat (so the join page goes straight in) and load its page. The main room's seat stays saved,
+// which is how people get back without knocking.
+function moveTo(code: string, token: string, host: boolean, title: string, from: Seat) {
+  saveSeat({ code, token, pid: from.pid, name: from.name, host, title, ...(host ? {} : { memberToken: token }) });
+  location.href = `/${host ? "h" : "r"}/${code}`;
+}
+
+export function backTo(code: string) {
+  const s = loadSeat(code);
+  location.href = `/${s?.host ? "h" : "r"}/${code}`;
+}
 
 export function useRoomSocket(seat: Seat): RoomSocket {
   const [phase, setPhase] = useState<Phase>("connecting");
@@ -176,6 +189,14 @@ export function useRoomSocket(seat: Seat): RoomSocket {
           case "chat":
             setChat((c) => [...c.slice(-199), m.msg]);
             setUnread((u) => u + 1);
+            break;
+          case "breakoutGo":
+            doneRef.current = true;
+            moveTo(m.code, m.token, !!m.host, m.title, seatRef.current);
+            break;
+          case "breakoutEnd":
+            doneRef.current = true;
+            backTo(m.parent);
             break;
           case "chatUpdate":
             setChat((c) => c.map((x) => (x.id === m.msg.id ? m.msg : x)));

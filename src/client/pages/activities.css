@@ -6,6 +6,7 @@
 
 .acts { gap: 12px; }
 .acts-seg { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+.acts-seg.four { grid-template-columns: repeat(4, 1fr); }
 .acts-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .acts-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .acts-num { font-size: 11px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }

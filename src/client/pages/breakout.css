@@ -1,0 +1,17 @@
+/* Breakout rooms (Breakout.tsx) */
+.bo-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.bo-head svg { color: var(--accent-ink); }
+.bo-room { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.bo-room-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.bo-room-main .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.input.bo-say { min-height: 38px; flex: 1; }
+.input.bo-count { width: 72px; min-height: 36px; padding: 0 8px; }
+.bo-person { display: flex; align-items: center; gap: 10px; }
+.bo-name { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.input.bo-pick { width: 130px; min-height: 36px; padding: 0 8px; flex: none; }
+.bo-note { margin: 0; }
+.bo-pill {
+  position: absolute; top: 12px; right: 12px; z-index: 16; display: inline-flex; align-items: center; gap: 8px;
+  padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 14px; font-weight: 600;
+}
+.bo-pill svg { color: var(--accent-ink); }

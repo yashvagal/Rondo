@@ -4,22 +4,25 @@ import { type ActivityView, LIMITS, type PollView, clockLeft, pollSummary } from
 import { playChime } from "../media/chime";
 import type { RoomSocket } from "../room/useRoomSocket";
 import "./activities.css";
+import { BreakoutTab } from "./Breakout";
 
-type Sub = "polls" | "qa" | "timer";
+type Sub = "polls" | "qa" | "timer" | "rooms";
 
 // Open polls you haven't answered yet: the number on the Activities button.
 export function pendingPolls(a: ActivityView) {
   return a.polls.filter((p) => p.open && p.mine === null).length;
 }
 
-export function ActivitiesPane({ rs, isHost, canAsk }: { rs: RoomSocket; isHost: boolean; canAsk: boolean }) {
+export function ActivitiesPane({ rs, isHost, canAsk, selfPid = "" }: { rs: RoomSocket; isHost: boolean; canAsk: boolean; selfPid?: string }) {
+  // Breakout rooms are for hosts in a main room (no rooms inside rooms).
+  const roomsTab = isHost && !rs.room?.parent;
   const a = rs.activity;
   const [sub, setSub] = useState<Sub>(() => (a.timer && !a.polls.length ? "timer" : "polls"));
   const act = (msg: Record<string, unknown>) => rs.send({ t: "act", ...msg });
   const openQs = a.questions.filter((q) => !q.answered).length;
   return (
     <div className="panel-body acts">
-      <div className="seg acts-seg" role="group" aria-label="Activities">
+      <div className={`seg acts-seg ${roomsTab ? "four" : ""}`} role="group" aria-label="Activities">
         <button aria-pressed={sub === "polls"} onClick={() => setSub("polls")}>
           Polls{pendingPolls(a) ? <span className="acts-dot" aria-label="new" /> : null}
         </button>
@@ -29,10 +32,16 @@ export function ActivitiesPane({ rs, isHost, canAsk }: { rs: RoomSocket; isHost:
         <button aria-pressed={sub === "timer"} onClick={() => setSub("timer")}>
           Timer{a.timer ? <span className="acts-dot" aria-label="running" /> : null}
         </button>
+        {roomsTab && (
+          <button aria-pressed={sub === "rooms"} onClick={() => setSub("rooms")}>
+            Rooms{rs.room?.breakout ? <span className="acts-dot" aria-label="open" /> : null}
+          </button>
+        )}
       </div>
       {sub === "polls" && <Polls polls={a.polls} isHost={isHost} act={act} toChat={(text) => rs.send({ t: "chat", text })} />}
       {sub === "qa" && <Questions a={a} isHost={isHost} canAsk={canAsk} act={act} />}
       {sub === "timer" && <TimerTab a={a} isHost={isHost} skew={rs.clockSkew} act={act} />}
+      {sub === "rooms" && roomsTab && <BreakoutTab rs={rs} selfPid={selfPid} />}
     </div>
   );
 }
