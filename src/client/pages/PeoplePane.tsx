@@ -1,7 +1,7 @@
 // The People tab and the menu for one person (also used on video tiles): private message, spotlight for
 // everyone, ask to unmute, mute, lower hand, co-host and remove.
 import { Check, Copy, Crown, Hand, MessageSquare, Mic, MicOff, MoreVertical, Search, Star, StarOff, UserCog, UserMinus, VideoOff, X } from "lucide-react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { roomLink } from "../api";
 import { Avatar } from "../components/Tile";
 import type { PersonView } from "../room/types";
@@ -46,6 +46,20 @@ export function useOutside<T extends HTMLElement>(open: boolean, close: () => vo
   return ref;
 }
 
+// Arrow keys, Home and End move between items; Escape closes (the WAI-ARIA menu pattern).
+function menuKeys(close: () => void) {
+  return (e: KeyboardEvent<HTMLDivElement>) => {
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const go = (n: number) => (e.preventDefault(), items[(n + items.length) % items.length]?.focus());
+    if (e.key === "ArrowDown") go(i + 1);
+    else if (e.key === "ArrowUp") go(i - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(items.length - 1);
+    else if (e.key === "Escape") (e.preventDefault(), e.stopPropagation(), close());
+  };
+}
+
 export function PersonMenu(props: {
   p: PersonView;
   rs: RoomSocket;
@@ -62,7 +76,16 @@ export function PersonMenu(props: {
     onDone();
   };
   return (
-    <div className="menu person-menu" role="menu" aria-label={`Options for ${p.name}`} style={props.style}>
+    <div
+      className="menu person-menu"
+      role="menu"
+      aria-label={`Options for ${p.name}`}
+      style={props.style}
+      ref={(el) => {
+        if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+      }}
+      onKeyDown={menuKeys(onDone)}
+    >
       {props.canChat && (
         <button role="menuitem" onClick={() => (props.onMessage(p), onDone())}>
           <MessageSquare size={18} /> Message privately

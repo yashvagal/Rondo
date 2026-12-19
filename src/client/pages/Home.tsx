@@ -693,6 +693,7 @@ export function Home() {
           </span>
         )}
       </header>
+      <main className="h-main">
 
       {error && (
         <div className="banner banner-stop" role="alert" style={{ marginBottom: 16 }}>
@@ -1015,6 +1016,7 @@ export function Home() {
             ))}
         </div>
       </section>
+      </main>
     </div>
   );
 }

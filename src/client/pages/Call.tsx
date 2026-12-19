@@ -282,7 +282,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const speaker = useActiveSpeaker(active ? { ...remoteAudio, ...(rs.you && micOn ? { [rs.you.pid]: selfMicTrack } : {}) } : {});
   const pip = usePip(notice);
   const [fullscreen, setFullscreen] = useState(() => typeof document !== "undefined" && !!document.fullscreenElement);
-  const [stageRef, box] = useBox<HTMLDivElement>();
+  const [stageRef, box] = useBox<HTMLElement>();
   const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices && "getDisplayMedia" in navigator.mediaDevices;
   maxPeople.current = Math.max(maxPeople.current, rs.people.length);
 
@@ -555,7 +555,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   return (
     <div className="call" onPointerDown={unlockAudio}>
       <div className="call-body">
-        <div className={`stage layout-${shown.layout} ${narrow ? "narrow" : ""}`} ref={stageRef}>
+        <main aria-label="Meeting" className={`stage layout-${shown.layout} ${narrow ? "narrow" : ""}`} ref={stageRef}>
           {shown.layout === "grid" ? (
             <div className="grid" style={{ gridTemplateColumns: `repeat(${g.cols}, ${g.tileW}px)` }}>
               {shown.grid.map((item) => renderItem(item, g.tileW))}
@@ -682,7 +682,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
               {call.error && <div className="toast">{call.error}</div>}
             </div>
           )}
-        </div>
+        </main>
         {panel && (
           <PanelShell active={panel} onTab={setPanel} onClose={() => setPanel(null)} unread={rs.unread} people={rs.people.length} waiting={isHost ? rs.lobby.length : 0} pending={pendingPolls(rs.activity)}>
             {panel === "chat" && <ChatPane rs={rs} selfPid={selfPid ?? ""} code={code} token={rs.mediaToken} to={dmTo} onTo={setDmTo} canChat={isHost || allow.chat} isHost={isHost} canReact={isHost || allow.react} />}
@@ -794,12 +794,12 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         )}
         {menu === "captions" && room && <CaptionsDialog code={room.code} on={room.transcript} send={rs.send} onClose={() => setMenu(null)} />}
         {menu === "host" && isHost && room && (
-          <div className="menu right" role="menu" aria-label="Host controls">
+          <div className="menu right" role="group" aria-label="Host controls">
             <div className="menu-label">Host controls</div>
-            <button onClick={() => rs.send({ t: "waiting", on: !room.waiting })} role="menuitemcheckbox" aria-checked={room.waiting}>
+            <button onClick={() => rs.send({ t: "waiting", on: !room.waiting })} aria-pressed={room.waiting}>
               <DoorOpen size={18} /> Waiting room <span className="menu-state">{room.waiting ? "On" : "Off"}</span>
             </button>
-            <button onClick={() => rs.send({ t: "lock", on: !room.locked })} role="menuitemcheckbox" aria-checked={room.locked}>
+            <button onClick={() => rs.send({ t: "lock", on: !room.locked })} aria-pressed={room.locked}>
               {room.locked ? <LockOpen size={18} /> : <Lock size={18} />} {room.locked ? "Unlock meeting" : "Lock meeting"} <span className="menu-state">{room.locked ? "Locked" : ""}</span>
             </button>
             <button onClick={() => (rs.send({ t: "rec", on: !room.recording }), setMenu(null))}>
@@ -844,7 +844,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           </div>
         )}
         {menu === "more" && (
-          <div className="menu" role="menu">
+          <div className="menu" role="group" aria-label="More options">
             <button onClick={() => setMenu("view")}>
               <LayoutGrid size={18} /> Adjust view <span className="menu-state">{view.mode === "auto" ? "Auto" : view.mode[0].toUpperCase() + view.mode.slice(1)}</span>
             </button>

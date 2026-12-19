@@ -69,7 +69,7 @@ function DeviceList({ title, devices, active, onPick, fallback }: { title: strin
     <>
       <div className="menu-label">{title}</div>
       {devices.map((d, i) => (
-        <button key={d.deviceId || i} role="menuitemradio" aria-checked={d.deviceId === active} onClick={() => onPick(d)}>
+        <button key={d.deviceId || i} aria-pressed={d.deviceId === active} onClick={() => onPick(d)}>
           <span className="menu-check">{d.deviceId === active ? <Check size={16} /> : null}</span>
           <span className="menu-text">{shortLabel(d, i, fallback)}</span>
         </button>
@@ -86,7 +86,7 @@ export function DeviceMenu({ kind, local, onSettings }: { kind: "mic" | "camera"
   const noise = useObs(local.noise$, local.noise$.value);
   const bg = useBg(local);
   return (
-    <div className="menu device-menu" role="menu" aria-label={kind === "mic" ? "Microphone and speaker" : "Camera"}>
+    <div className="menu device-menu" role="group" aria-label={kind === "mic" ? "Microphone and speaker" : "Camera"}>
       <DeviceList title={kind === "mic" ? "Microphone" : "Camera"} devices={devices} active={active?.deviceId ?? ""} onPick={(d) => dev.setPreferredDevice(d)} fallback={kind === "mic" ? "Microphone" : "Camera"} />
       {kind === "mic" && speakers.list.length > 1 && (
         <DeviceList
