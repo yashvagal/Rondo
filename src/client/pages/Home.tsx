@@ -1048,7 +1048,7 @@ export function Home() {
         <div id="h-tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {recs === null && <p className="small muted">Loading...</p>}
           {tab === "recordings" && recs && recordings.length === 0 && <p className="small muted h-quiet">Nothing recorded yet. Press Record in a call; everyone's audio is saved as its own file.</p>}
-          {tab === "transcripts" && recs && transcripts.length === 0 && <p className="small muted h-quiet">No transcripts yet. Turn on captions while recording and the transcript is saved with the recording.</p>}
+          {tab === "transcripts" && recs && transcripts.length === 0 && <p className="small muted h-quiet">No transcripts yet. Turn on Live captions (Minuet) in a call and the transcript is saved here when the call ends.</p>}
           {tab === "transcripts" && transcripts.length > 0 && <TranscriptSearch when={when} />}
           {tab === "files" && files.length === 0 && <p className="small muted h-quiet">No files shared in chat in the last 30 days.</p>}
           {(tab === "recordings" ? recordings : tab === "transcripts" ? transcripts : []).map((r) => {

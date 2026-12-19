@@ -176,7 +176,7 @@ function CaptionsDialog({ code, on, send, onClose }: { code: string; on: boolean
       <p className="small muted">
         Minuet on your computer listens to each person's own audio, so every line has the right name. Nobody else installs anything. Captions show for everyone and the transcript is saved with your recordings.
       </p>
-      <p className="small popover-note">Minuet's Rondo connection is still being built, so captions won't start yet.</p>
+      <p className="small popover-note">Needs Minuet 0.3.5 or newer open on this computer. Open in Minuet connects it; captions start once it joins.</p>
       <div className="popover-actions">
         {link ? (
           <a className="btn btn-primary" href={link} onClick={() => send({ t: "transcript", on: true })}>
