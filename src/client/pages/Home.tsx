@@ -149,6 +149,72 @@ function ConnectCalla() {
   );
 }
 
+// Admins paste a Cairn API token once to save meeting notes to Cairn. The token is never shown again here.
+function CairnSetup({ onDone }: { onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      await api("/api/host/cairn", { method: "PUT", json: { key } });
+      setKey("");
+      onDone();
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : "Couldn't save that.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open) {
+    return (
+      <div className="empty" style={{ display: "grid", gap: 10, justifyItems: "center" }}>
+        <span>Save notes from your meetings to Cairn: who came, poll and Q&A results, the pinned message and links from chat.</span>
+        <button className="btn btn-sm" onClick={() => setOpen(true)}>
+          <KeyRound size={16} /> Connect Cairn
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form className="banner" onSubmit={save} style={{ display: "grid", gap: 10 }}>
+      <strong>Save meeting notes to Cairn (one time)</strong>
+      <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
+        <li>
+          Open{" "}
+          <a href="https://cairn.studiko.app" target="_blank" rel="noopener noreferrer">
+            cairn.studiko.app
+          </a>{" "}
+          in the Studiko workspace.
+        </li>
+        <li>Go to Settings, then Connections, then API tokens. Name it Rondo, pick Read and write, and create it.</li>
+        <li>Copy the token (it starts with ck_) and paste it here.</li>
+      </ol>
+      <label className="small" htmlFor="cairn-key">
+        Cairn API token
+      </label>
+      <input id="cairn-key" className="input" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} />
+      <span className="small muted">Each call with 2 or more people that lasts 2 minutes or more becomes a row in "Rondo meetings". Never private messages, files, recordings or captions. Meetings in Nightingale or Curanostics rooms are never saved.</span>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn btn-primary" type="submit" disabled={busy || !key.trim()}>
+          {busy ? "Checking..." : "Save"}
+        </button>
+        <button className="btn btn-ghost" type="button" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+      {err && (
+        <span className="small" role="alert">
+          {err}
+        </span>
+      )}
+    </form>
+  );
+}
+
 // Admins paste a GIPHY key once to turn on GIF search in call chat. The key is never shown again here.
 function GifSetup({ onDone }: { onDone: () => void }) {
   const [open, setOpen] = useState(false);
@@ -933,6 +999,11 @@ export function Home() {
           {me?.admin && me.gifsReady === false && (
             <section className="h-card">
               <GifSetup onDone={load} />
+            </section>
+          )}
+          {me?.admin && me.cairnLog === false && (
+            <section className="h-card">
+              <CairnSetup onDone={load} />
             </section>
           )}
         </div>

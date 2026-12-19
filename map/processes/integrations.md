@@ -47,10 +47,14 @@
   `src/worker/index.ts` (`CSP`) and `public/_headers`. A posted GIF is a chat message with `gif: {url, w, h, title}`;
   `cleanGif` only accepts https links on media*.giphy.com or i.giphy.com ending in .gif or .webp. Free key: 100
   searches an hour for everyone together. Tenor's API closed June 30, 2026, so GIPHY is the only option used.
-- **Cairn meeting log:** when a call with 2+ people and 2+ minutes ends, the Room DO (`finishCall`,
-  `src/worker/room.ts:574`) posts a row to Cairn's "Rondo meetings" database (`src/worker/cairn.ts`):
-  title, date, minutes, first names, kind, room code, recordings link. Never chat, captions or audio.
-  Rooms owned by Nightingale or Curanostics addresses are never logged. Off until `CAIRN_API_KEY` is set.
+- **Cairn meeting notes:** when a call with 2+ people and 2+ minutes ends, the Room DO (`finishCall`,
+  `src/worker/room.ts:1030`) posts a row to Cairn's "Rondo meetings" database (`src/worker/cairn.ts`):
+  title, date, minutes, first names, kind, room code, recordings link, and as the row's page the notes from
+  `meetingNotes` (`src/worker/notes.ts`): poll results, questions with upvotes, the pinned message and links
+  from public chat in that call, taken before the activity is cleared. Never private messages, files,
+  captions or audio. Rooms owned by Nightingale or Curanostics addresses and breakout rooms are never logged.
+  The token: an admin pastes it on the home page ("Connect Cairn", `PUT /api/host/cairn`, checked against the
+  database first), sealed in D1 `settings` as `cairn_key`; the `CAIRN_API_KEY` secret, if set, wins.
 
 - **Calla Video:** Calla computes `callaRoomCode(bookingUid)` (`src/worker/tokens.ts:93`) and uses
   `https://rondo.studiko.app/r/<code>` as the meeting link. Guests get a virtual room; the host's first

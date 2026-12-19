@@ -9,6 +9,7 @@ import { type TokenPayload, newRoomCode, randomId, signToken } from "./tokens";
 import { addEstimate, clampReport, currentCap } from "./usage";
 import { type Speaker, decodePacket, downmixTo16k } from "./audio";
 import { logMeeting } from "./cairn";
+import { meetingNotes } from "./notes";
 import { type ChatGif, cleanGif, loadGiphyKey } from "./gifs";
 import { MAX_STROKES, type Stroke, cleanLaser, cleanStroke, mayDraw, mayRemove } from "../shared/ink";
 import { type Allow, DEFAULT_ALLOW, allowNotices, cleanAllow, cleanNote } from "../shared/perms";
@@ -969,8 +970,9 @@ export class Room extends DurableObject<Env> {
         await this.ctx.storage.deleteAlarm();
         await this.flush();
         await this.markActive(false);
+        const notes = this.notesNow();
         await this.clearActivity();
-        await this.finishCall();
+        await this.finishCall(notes);
         return;
       }
     }
@@ -1012,17 +1014,25 @@ export class Room extends DurableObject<Env> {
       await this.saveTranscript();
       await this.flush();
       await this.markActive(false);
+      const notes = this.notesNow();
       await this.clearActivity();
-      await this.finishCall();
+      await this.finishCall(notes);
     }
   }
 
-  private async finishCall() {
+  // Taken before the activity is cleared, for the Cairn row (see notes.ts).
+  private notesNow(): string {
+    const startedAt = this.meta?.call?.startedAt ?? Date.now();
+    const pin = this.meta?.pinned ? this.chat.find((m) => m.id === this.meta?.pinned && !m.to && m.at >= startedAt) : undefined;
+    return meetingNotes({ activity: this.activity, chat: this.chat, pinned: pin ? { name: pin.name, text: snippet(pin, 300) } : null, startedAt });
+  }
+
+  private async finishCall(notes = "") {
     const call = this.meta?.call;
     if (!this.meta || !call) return;
     this.meta.call = undefined;
     await this.saveMeta();
-    const room = await this.env.DB.prepare("SELECT kind, created_by FROM rooms WHERE code = ?").bind(this.meta.code).first<{ kind: string; created_by: string | null }>();
+    const room = await this.env.DB.prepare("SELECT kind, created_by, parent FROM rooms WHERE code = ?").bind(this.meta.code).first<{ kind: string; created_by: string | null; parent: string | null }>();
     this.ctx.waitUntil(
       logMeeting(this.env, {
         code: this.meta.code,
@@ -1033,6 +1043,8 @@ export class Room extends DurableObject<Env> {
         endedAt: Date.now(),
         names: call.names,
         recorded: call.recorded,
+        breakout: !!(room?.parent || this.meta.parent),
+        notes,
       }),
     );
   }

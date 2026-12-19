@@ -1,8 +1,10 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cairnRow, shouldLog } from "../src/worker/cairn";
 import { callaHookSecret, parseBooking, signatureOk } from "../src/worker/calla";
 import { isAdmin, isHost, isPrivateOwner, ownersFor, parseHosts } from "../src/worker/hosts";
+
+vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
 const LIST = "yashvagal@gmail.com, yash@nightingalesolution.com,@nightingalesolution.com,bad,@nope";
 

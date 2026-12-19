@@ -8,7 +8,7 @@
 | `TURN_KEY_SECRET` | Realtime TURN key `bbf381c7917a53516b0a0ded0f08a31a` ("rondo-relay", Dec 18; the first key's stored secret was unusable, so calls had no relay until then) | API at key creation (never shown) |
 | `TOKEN_SECRET` | HMAC key for room, upload, adapter and tap tokens | random, set by API |
 | `CF_ANALYTICS_TOKEN` | Account Analytics Read only; makes the usage meter exact (GraphQL Realtime egress) | API, Dec 9: account token "Rondo usage meter (read only)" (id 0b98977a...), never shown |
-| `CAIRN_API_KEY` | optional, Cairn Studiko workspace token (read and write); turns on the meeting log | Yash, in the Cloudflare dashboard |
+| `CAIRN_API_KEY` | optional, Cairn Studiko workspace token (read and write); overrides the token pasted on the home page (D1 `settings` `cairn_key`, sealed) | not set; Yash pastes the token on the home page instead |
 
 `HOST_EMAILS`: exact addresses are admins (Yash's four); `@domain` entries let everyone at that domain host
 their own meetings (`@nightingalesolution.com` since Dec 9). Parsed in `src/worker/hosts.ts`; an empty list

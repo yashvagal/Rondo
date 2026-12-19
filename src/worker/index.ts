@@ -3,6 +3,7 @@
 
 import { queryWords, searchTranscript } from "../shared/transcriptSearch";
 import { hostEmail } from "./access";
+import { checkCairnKey, cleanCairnKey, loadCairnKey, saveCairnKey } from "./cairn";
 import { type CalEvent, calendarRoomCode, cleanFeedUrl, joinLabel, openUrl, sealUrl } from "./calendar";
 import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
 import { type Env, num } from "./env";
@@ -163,7 +164,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       admin,
       privateDomain: isPrivateOwner(email),
       callaLinked: (calla?.n ?? 0) > 0 || !!hookSeen,
-      cairnLog: !!(env.CAIRN_API_KEY && env.CAIRN_MEETINGS_DB),
+      cairnLog: !!(env.CAIRN_MEETINGS_DB && (await loadCairnKey(env))),
       googleReady: !!(await loadClient(env)),
       googleOrgs: await readyOrgs(env),
       gifsReady: !!(await loadGiphyKey(env)),
@@ -192,6 +193,28 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     // Only admins see the webhook secret; they paste it into Calla themselves.
     if (!admin) return err(403, "admins_only", "Ask Yash to connect Calla.");
     return json({ url: `${env.PUBLIC_URL}/api/calla/hook`, secret: await callaHookSecret(env), events: ["Booking created", "Booking rescheduled", "Booking cancelled", "Booking requested", "Booking rejected"] });
+  }
+
+  if (parts[2] === "cairn" && parts.length === 3) {
+    // Meeting notes to Cairn. Admins only; the token is sealed at rest and never sent back.
+    if (!admin) return err(403, "admins_only", "Ask Yash to connect Cairn.");
+    if (method === "GET") return json({ configured: !!(await loadCairnKey(env)) });
+    if (method === "PUT") {
+      const body = await readJson<{ key?: string }>(request, 1024);
+      const key = cleanCairnKey(body?.key);
+      if (!key) return err(400, "bad_key", "That doesn't look like a Cairn API token. It starts with ck_ and is 51 characters long.");
+      const check = await checkCairnKey(env, key);
+      if (check === "rejected") return err(400, "rejected", "Cairn didn't accept that token. Make a new read-and-write token in the Studiko workspace and paste it again.");
+      if (check === "no_database") return err(400, "no_database", "That token can't see the Rondo meetings database. Make the token in the Studiko workspace.");
+      if (check === "unreachable") return err(502, "unreachable", "Couldn't reach Cairn just now. Try again in a minute.");
+      await saveCairnKey(env, key);
+      return json({ ok: true });
+    }
+    if (method === "DELETE") {
+      await saveCairnKey(env, null);
+      return json({ ok: true });
+    }
+    return err(405, "method_not_allowed");
   }
 
   if (parts[2] === "gifs" && parts.length === 3) {
