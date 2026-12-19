@@ -17,6 +17,7 @@ import {
   MonitorUp,
   MoreVertical,
   PhoneOff,
+  PenLine,
   PictureInPicture2,
   Settings,
   Shapes,
@@ -487,7 +488,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const selfPid = rs.you?.pid;
   // Your own pin wins over a host's spotlight on your screen.
   const spotlight = rs.room?.spotlight ?? null;
-  const shown = arrange(rs.people, { selfPid, pinned: pinned ?? spotlight, speaker, view });
+  const board = rs.room?.board ?? null;
+  const shown = arrange(rs.people, { selfPid, pinned: pinned ?? spotlight, speaker, view, boardBy: board?.by ?? null });
   const spotName = !pinned && spotlight ? rs.people.find((p) => p.pid === spotlight)?.name : undefined;
   const sharer = rs.people.find((p) => p.tracks.screen);
   const narrow = box.w < 700;
@@ -497,6 +499,13 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const byPid = (pid: string) => rs.people.find((p) => p.pid === pid);
 
   const renderItem = (item: StageItem, width: number, opts: { main?: boolean } = {}) => {
+    if (item.kind === "board") {
+      return (
+        <div key="board" className={`tile board-tile ${opts.main ? "fill" : ""}`} role="img" aria-label={`Whiteboard opened by ${board?.name ?? "a host"}`}>
+          <span className="tile-name">Whiteboard</span>
+        </div>
+      );
+    }
     const p = byPid(item.pid);
     if (!p) return null;
     const key = `${item.kind}:${p.pid}`;
@@ -521,7 +530,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   // What the picture-in-picture window shows: the screen or speaker, never yourself while others are here.
   const others = rs.people.filter((p) => p.pid !== selfPid);
   const pipMain: StageItem | null =
-    shown.main && !(shown.main.kind === "person" && shown.main.pid === selfPid)
+    shown.main && shown.main.kind !== "board" && !(shown.main.kind === "person" && shown.main.pid === selfPid)
       ? shown.main
       : others.length
         ? { kind: "person", pid: speaker && speaker !== selfPid && byPid(speaker) ? speaker : others[0].pid }
@@ -549,9 +558,12 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             </div>
           ) : (
             <>
-              <div className={`main ${shown.main?.kind === "screen" ? "is-screen" : ""}`}>
-                <div className="is-main" style={shown.main?.kind === "screen" ? undefined : { width: mainW, maxWidth: "100%" }}>
+              <div className={`main ${shown.main?.kind === "screen" || shown.main?.kind === "board" ? "is-screen" : ""}`}>
+                <div className="is-main" style={shown.main?.kind === "screen" || shown.main?.kind === "board" ? undefined : { width: mainW, maxWidth: "100%" }}>
                   {shown.main && renderItem(shown.main, mainW, { main: true })}
+                  {shown.main?.kind === "board" && board && (
+                    <InkLayer board strokes={rs.boardInk} selfPid={selfPid ?? ""} canDraw={isHost || board.by === selfPid || board.open} canModerate={isHost || board.by === selfPid} send={rs.send} title={title} />
+                  )}
                   {shown.main?.kind === "screen" && sharer && (
                     <InkLayer strokes={rs.ink} selfPid={selfPid ?? ""} canDraw={isHost || sharer.pid === selfPid || !!room?.ink} canModerate={isHost || sharer.pid === selfPid} send={rs.send} title={title} />
                   )}
@@ -593,6 +605,19 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           {shown.floatingSelf && me && (
             <div className="self-float">
               <SelfTile local={local} name={me.name} pid={me.pid} hand={!!me.hand} />
+            </div>
+          )}
+
+          {board && isHost && !sharer && (
+            <div className="present-pill board-pill" role="status">
+              <PenLine size={16} aria-hidden="true" /> Whiteboard
+              <span className="pill-switch">
+                Everyone can draw
+                <Switch id="board-open" checked={board.open} onChange={(v) => rs.send({ t: "ink", board: true, op: "open", on: v })} label="Let everyone draw on the whiteboard" />
+              </span>
+              <button className="btn btn-sm" onClick={() => rs.send({ t: "board", on: false })}>
+                Close
+              </button>
             </div>
           )}
 
@@ -835,6 +860,11 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             {isHost && (
               <button className="show-sm" onClick={() => setMenu("host")}>
                 <ShieldCheck size={18} /> Host controls
+              </button>
+            )}
+            {isHost && (
+              <button onClick={() => (rs.send({ t: "board", on: !board }), setMenu(null))} disabled={!board && !!sharer} title={!board && sharer ? "Stop the screen share first" : undefined}>
+                <PenLine size={18} /> {board ? "Close the whiteboard" : "Open a whiteboard"}
               </button>
             )}
             <button onClick={() => (setPanel("settings"), setMenu(null))}>

@@ -3,7 +3,7 @@
 
 export const INK_TOOLS = ["pen", "highlighter", "arrow", "box", "text"] as const;
 export type InkTool = (typeof INK_TOOLS)[number];
-export const INK_COLORS = ["#e6ad45", "#e5484d", "#4cc38a", "#5b9cf5", "#ffffff"] as const;
+export const INK_COLORS = ["#e6ad45", "#e5484d", "#4cc38a", "#5b9cf5", "#ffffff", "#1d1924"] as const;
 
 export interface Stroke {
   id: string;

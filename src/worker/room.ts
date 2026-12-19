@@ -57,6 +57,7 @@ interface Meta {
   spotlight?: string | null; // pid a host put on everyone's stage
   cohosts?: string[]; // pids made co-hosts; they keep it if they reconnect
   pinned?: string | null; // id of a chat message a host pinned for everyone
+  board?: { by: string; name: string; open: boolean } | null; // a host's shared whiteboard; open = everyone may draw
 }
 
 export interface ChatFile {
@@ -107,6 +108,7 @@ export class Room extends DurableObject<Env> {
   private speakerIndex = new Map<string, number>();
   private ink: Ink = { for: null, open: false, strokes: [] };
   private activity: Activity = EMPTY_ACTIVITY;
+  private boardInk: Stroke[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -118,6 +120,7 @@ export class Room extends DurableObject<Env> {
       if (ad) this.adapters = new Map(ad);
       this.ink = (await ctx.storage.get<Ink>("ink")) ?? this.ink;
       this.activity = (await ctx.storage.get<Activity>("activity")) ?? EMPTY_ACTIVITY;
+      this.boardInk = (await ctx.storage.get<Stroke[]>("boardInk")) ?? [];
     });
   }
 
@@ -287,7 +290,7 @@ export class Room extends DurableObject<Env> {
     }
     const gifKey = await loadGiphyKey(this.env).catch(() => null);
     const chat = this.chat.filter((m) => !m.to || m.pid === person.pid || m.to === person.pid).slice(-100);
-    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat, captions: this.captions.slice(-50), gifKey, ink: this.ink.strokes, activity: activityFor(this.activity, person.pid), now: Date.now() }));
+    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat, captions: this.captions.slice(-50), gifKey, ink: this.ink.strokes, boardInk: this.boardInk, activity: activityFor(this.activity, person.pid), now: Date.now() }));
     if (this.meta?.recording) await this.sendRecToken(ws, person);
   }
 
@@ -373,6 +376,7 @@ export class Room extends DurableObject<Env> {
         allow: this.allow(),
         spotlight: this.meta?.spotlight ?? null,
         pinned: this.pinnedView(),
+        board: this.meta?.board ?? null,
       },
       people: admitted.map((x) => ({ pid: x.pid, name: x.name, role: x.role, cohost: x.cohost, mic: x.mic, cam: x.cam, hand: x.hand, tracks: x.tracks })),
       lobby: p.role === "host" ? people.filter((x) => !x.admitted).map((x) => ({ pid: x.pid, name: x.name, since: x.joinedAt, note: x.note })) : undefined,
@@ -460,6 +464,66 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  // The whiteboard works like drawing on a shared screen, with the host who opened it in the sharer's place.
+  // It starts open (everyone may draw); its strokes are kept until it is closed or the call ends.
+  private async onBoardInk(me: Person, msg: Record<string, unknown>) {
+    const b = this.meta?.board;
+    if (!b) return;
+    const canDraw = mayDraw(me, b.by, b.open);
+    const save = () => this.ctx.storage.put("boardInk", this.boardInk);
+    switch (msg.op) {
+      case "add": {
+        const stroke = canDraw ? cleanStroke(msg.stroke, me) : null;
+        if (!stroke || this.boardInk.some((x) => x.id === stroke.id)) return;
+        this.boardInk.push(stroke);
+        if (this.boardInk.length > MAX_STROKES) this.boardInk = this.boardInk.slice(-MAX_STROKES);
+        await save();
+        this.broadcast({ t: "ink", board: true, op: "add", stroke });
+        return;
+      }
+      case "remove": {
+        const stroke = this.boardInk.find((x) => x.id === msg.id);
+        if (!stroke || !mayRemove(stroke, me, b.by)) return;
+        this.boardInk = this.boardInk.filter((x) => x !== stroke);
+        await save();
+        this.broadcast({ t: "ink", board: true, op: "remove", id: stroke.id });
+        return;
+      }
+      case "clear": {
+        if (me.role !== "host" && me.pid !== b.by) return;
+        this.boardInk = [];
+        await save();
+        this.broadcast({ t: "ink", board: true, op: "clear" });
+        return;
+      }
+      case "laser": {
+        const dot = canDraw ? cleanLaser(msg) : null;
+        if (dot) this.broadcast({ t: "ink", board: true, op: "laser", pid: me.pid, name: me.name, ...dot }, (p) => p.admitted && p.pid !== me.pid);
+        return;
+      }
+      case "open": {
+        if (me.role !== "host" || b.open === !!msg.on) return;
+        b.open = !!msg.on;
+        await this.saveMeta();
+        this.broadcastState();
+        return;
+      }
+    }
+  }
+
+  private async setBoard(me: Person, on: boolean) {
+    if (!this.meta || on === !!this.meta.board) return;
+    this.meta.board = on ? { by: me.pid, name: me.name, open: true } : null;
+    await this.saveMeta();
+    if (!on) {
+      this.boardInk = [];
+      await this.ctx.storage.delete("boardInk");
+      this.broadcast({ t: "ink", board: true, op: "clear" });
+    }
+    this.broadcastState();
+    this.broadcast({ t: "notice", text: on ? `${me.name} opened a whiteboard. Everyone can draw on it.` : `${me.name} closed the whiteboard.` }, (p) => p.admitted && p.pid !== me.pid);
+  }
+
   private async onActivity(me: Person, msg: Record<string, unknown>) {
     const actor = { pid: me.pid, name: me.name, host: me.role === "host", mayAsk: me.role === "host" || this.allow().chat };
     const r = applyActivity(this.activity, actor, msg, Date.now(), () => randomId(10));
@@ -483,6 +547,12 @@ export class Room extends DurableObject<Env> {
   private async clearActivity() {
     this.activity = EMPTY_ACTIVITY;
     await this.ctx.storage.delete("activity");
+    this.boardInk = [];
+    await this.ctx.storage.delete("boardInk");
+    if (this.meta?.board) {
+      this.meta.board = null;
+      await this.saveMeta();
+    }
   }
 
   private closeAll(code: number, reason: string) {
@@ -590,7 +660,8 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "ink":
-        await this.onInk(me, msg);
+        if (msg.board === true) await this.onBoardInk(me, msg);
+        else await this.onInk(me, msg);
         return;
       case "act":
         await this.onActivity(me, msg);
@@ -662,6 +733,9 @@ export class Room extends DurableObject<Env> {
         this.broadcastState();
         return;
       }
+      case "board":
+        await this.setBoard(me, !!msg.on);
+        return;
       case "pin": {
         const m = typeof msg.id === "string" ? this.chat.find((x) => x.id === msg.id && !x.to) : undefined;
         if (msg.id !== null && !m) return;

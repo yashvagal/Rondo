@@ -34,3 +34,10 @@
   .ink-btn { width: 34px; height: 34px; }
   .ink-swatch { width: 20px; height: 20px; }
 }
+
+/* The shared whiteboard: a white 16:9 page that looks the same in light and dark. */
+.tile.board-tile { background: #ffffff; aspect-ratio: 16 / 9; box-shadow: inset 0 0 0 1px var(--border); }
+.is-main:has(> .board-tile.fill) { container-type: size; }
+/* Same 16:9 box the drawing layer uses, centred in the stage, so strokes land on the white page. */
+.tile.board-tile.fill { position: absolute; inset: 0; margin: auto; aspect-ratio: auto; width: min(100cqw, 177.78cqh); height: min(100cqh, 56.25cqw); }
+.board-pill svg { color: var(--accent-ink); }

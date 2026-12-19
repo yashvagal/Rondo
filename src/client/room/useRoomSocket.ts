@@ -36,6 +36,7 @@ export interface RoomSocket {
   leave: () => void;
   reactionCount: number;
   ink: Stroke[];
+  boardInk: Stroke[];
   // A host asked you to unmute, or turned screen sharing off while you were sharing.
   hostAsk: { kind: "unmute" | "stopShare"; by: string; at: number } | null;
   activity: ActivityView;
@@ -57,6 +58,7 @@ export interface LaserDot {
   color: string;
   x: number;
   y: number;
+  board?: boolean; // on the whiteboard, not the shared screen
 }
 
 // Laser pointer dots arrive many times a second; they go straight to the drawing layer, not React state.
@@ -83,6 +85,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
   const [mutedBy, setMutedBy] = useState<RoomSocket["mutedBy"]>(null);
   const [gifKey, setGifKey] = useState<string | null>(null);
   const [ink, setInk] = useState<Stroke[]>([]);
+  const [boardInk, setBoardInk] = useState<Stroke[]>([]);
   const [hostAsk, setHostAsk] = useState<RoomSocket["hostAsk"]>(null);
   const [activity, setActivity] = useState<ActivityView>(NO_ACTIVITY);
   const [clockSkew, setClockSkew] = useState(0);
@@ -151,6 +154,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
             if (m.chat) setChat(m.chat);
             if (typeof m.gifKey === "string") setGifKey(m.gifKey);
             if (Array.isArray(m.ink)) setInk(m.ink);
+            if (Array.isArray(m.boardInk)) setBoardInk(m.boardInk);
             if (m.activity) setActivity(m.activity);
             if (typeof m.now === "number") setClockSkew(m.now - Date.now());
             setPhase(m.you.admitted ? "in" : "lobby");
@@ -216,12 +220,14 @@ export function useRoomSocket(seat: Seat): RoomSocket {
             setActivity(m.activity);
             if (typeof m.now === "number") setClockSkew(m.now - Date.now());
             break;
-          case "ink":
-            if (m.op === "add") setInk((s) => (s.some((x) => x.id === m.stroke.id) ? s : [...s, m.stroke]));
-            else if (m.op === "remove") setInk((s) => s.filter((x) => x.id !== m.id));
-            else if (m.op === "clear") setInk([]);
-            else if (m.op === "laser") laser$.next({ pid: m.pid, name: m.name, color: m.color, x: m.x, y: m.y });
+          case "ink": {
+            const set = m.board ? setBoardInk : setInk;
+            if (m.op === "add") set((s) => (s.some((x) => x.id === m.stroke.id) ? s : [...s, m.stroke]));
+            else if (m.op === "remove") set((s) => s.filter((x) => x.id !== m.id));
+            else if (m.op === "clear") set([]);
+            else if (m.op === "laser") laser$.next({ pid: m.pid, name: m.name, color: m.color, x: m.x, y: m.y, board: !!m.board });
             break;
+          }
           case "rejected":
             doneRef.current = true;
             setReason(m.reason);
@@ -300,6 +306,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
     leave,
     reactionCount,
     ink,
+    boardInk,
     hostAsk,
     activity,
     clockSkew,

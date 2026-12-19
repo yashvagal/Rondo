@@ -6,6 +6,9 @@ import { INK_COLORS, type InkTool, type Rect, type Stroke, contentRect, drawStro
 import { type RoomSocket, laser$ } from "../room/useRoomSocket";
 import "./ink.css";
 
+// The whiteboard is a fixed 16:9 page so everyone's strokes land in the same place whatever their window size.
+export const BOARD = { w: 1600, h: 900 };
+
 type Tool = InkTool | "laser" | "eraser";
 
 const TOOLS: { id: Tool; label: string; icon: ReactNode }[] = [
@@ -17,7 +20,7 @@ const TOOLS: { id: Tool; label: string; icon: ReactNode }[] = [
   { id: "laser", label: "Laser pointer", icon: <MousePointer2 size={18} /> },
   { id: "eraser", label: "Eraser", icon: <Eraser size={18} /> },
 ];
-const COLOR_NAMES: Record<string, string> = { "#e6ad45": "Brass", "#e5484d": "Red", "#4cc38a": "Green", "#5b9cf5": "Blue", "#ffffff": "White" };
+const COLOR_NAMES: Record<string, string> = { "#e6ad45": "Brass", "#e5484d": "Red", "#4cc38a": "Green", "#5b9cf5": "Blue", "#ffffff": "White", "#1d1924": "Black" };
 const TAG_MS = 4000;
 const TRAIL_MS = 900;
 
@@ -38,12 +41,17 @@ export function InkLayer(props: {
   canModerate: boolean;
   send: RoomSocket["send"];
   title: string;
+  board?: boolean; // the shared whiteboard instead of a shared screen
 }) {
-  const { strokes, selfPid, canDraw, canModerate, send } = props;
+  const { strokes, selfPid, canDraw, canModerate, board } = props;
+  // Every ink message names which surface it is for, so board and screen drawings never mix.
+  const send = useCallback((m: Record<string, unknown>) => props.send(board ? { ...m, board: true } : m), [props.send, board]); // eslint-disable-line react-hooks/exhaustive-deps
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool | null>(null);
-  const [color, setColor] = useState<string>(INK_COLORS[0]);
+  const [color, setColor] = useState<string>(props.board ? "#1d1924" : INK_COLORS[0]);
+  // White ink disappears on the white board.
+  const palette = INK_COLORS.filter((c) => (props.board ? c !== "#ffffff" : true));
   const [textAt, setTextAt] = useState<{ px: number; py: number; x: number; y: number } | null>(null);
   const strokesRef = useRef(strokes);
   strokesRef.current = strokes;
@@ -91,7 +99,7 @@ export function InkLayer(props: {
       c.width = Math.round(W * dpr);
       c.height = Math.round(H * dpr);
     }
-    const r = contentRect(W, H, v?.videoWidth ?? 0, v?.videoHeight ?? 0);
+    const r = board ? contentRect(W, H, BOARD.w, BOARD.h) : contentRect(W, H, v?.videoWidth ?? 0, v?.videoHeight ?? 0);
     rect.current = r;
     const ctx = c.getContext("2d");
     if (!ctx) return;
@@ -152,6 +160,7 @@ export function InkLayer(props: {
     const ro = new ResizeObserver(requestDraw);
     ro.observe(w);
     const sub = laser$.subscribe((d) => {
+      if (!!d.board !== !!board) return;
       addLaser(d.pid, d.name, d.color, d.x, d.y);
       requestDraw();
     });
@@ -283,14 +292,18 @@ export function InkLayer(props: {
 
   // The shared picture with everyone's drawings, saved as a PNG on this device.
   const saveImage = () => {
-    const v = wrap.current?.parentElement?.querySelector("video");
-    if (!v?.videoWidth) return;
+    const v = board ? null : wrap.current?.parentElement?.querySelector("video");
+    if (!board && !v?.videoWidth) return;
     const out = document.createElement("canvas");
-    out.width = v.videoWidth;
-    out.height = v.videoHeight;
+    out.width = v ? v.videoWidth : BOARD.w;
+    out.height = v ? v.videoHeight : BOARD.h;
     const ctx = out.getContext("2d");
     if (!ctx) return;
-    ctx.drawImage(v, 0, 0);
+    if (v) ctx.drawImage(v, 0, 0);
+    else {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, out.width, out.height);
+    }
     const r = { x: 0, y: 0, w: out.width, h: out.height };
     for (const s of strokesRef.current) drawStroke(ctx, s, r);
     out.toBlob((blob) => {
@@ -298,7 +311,7 @@ export function InkLayer(props: {
       const a = document.createElement("a");
       const stamp = new Date().toTimeString().slice(0, 5).replace(":", "");
       a.href = URL.createObjectURL(blob);
-      a.download = `rondo-${props.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "screen"}-${stamp}.png`;
+      a.download = `rondo-${props.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "screen"}-${board ? "whiteboard-" : ""}${stamp}.png`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }, "image/png");
@@ -347,7 +360,7 @@ export function InkLayer(props: {
             </button>
           ))}
           <span className="ink-rule" />
-          {INK_COLORS.map((c) => (
+          {palette.map((c) => (
             <button key={c} className="ink-swatch" style={{ background: c }} aria-pressed={color === c} aria-label={`${COLOR_NAMES[c]} ink`} title={COLOR_NAMES[c]} onClick={() => setColor(c)} />
           ))}
           <span className="ink-rule" />

@@ -93,3 +93,16 @@ describe("nextSpeaker", () => {
     expect(s.current).toBe(null);
   });
 });
+
+describe("whiteboard on the stage", () => {
+  it("puts the board in the middle unless a screen is shared", async () => {
+    const { arrange, DEFAULT_VIEW } = await import("../src/client/room/layout");
+    const mk = (pid: string, screen = false) => ({ pid, name: pid, role: "member", mic: false, cam: true, hand: 0, tracks: screen ? { screen: { sessionId: "s", trackName: "t" } } : {} });
+    const a = arrange([mk("a"), mk("b")] as never, { selfPid: "a", pinned: null, speaker: null, view: DEFAULT_VIEW, boardBy: "a" });
+    expect(a.main).toEqual({ kind: "board", pid: "a" });
+    const b = arrange([mk("a"), mk("b", true)] as never, { selfPid: "a", pinned: null, speaker: null, view: DEFAULT_VIEW, boardBy: "a" });
+    expect(b.main).toEqual({ kind: "screen", pid: "b" });
+    const t = arrange([mk("a"), mk("b")] as never, { selfPid: "a", pinned: null, speaker: null, view: { ...DEFAULT_VIEW, mode: "tiles" }, boardBy: "a" });
+    expect(t.grid[0]).toEqual({ kind: "board", pid: "a" });
+  });
+});

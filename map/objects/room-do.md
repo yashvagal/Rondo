@@ -47,3 +47,8 @@ hibernation. Tags: `person`, `adapter`, `tap`.
   sender can see; replying to a private message stays private to the same two), `chatReact` toggles one of six
   emoji on a message (`toggleReact` in `src/shared/chatExtras.ts`, sent back as `chatUpdate` only to people who
   can see it), and hosts `pin` one public message for everyone (`meta.pinned`, sent as `room.pinned`).
+- Whiteboard (Dec 19): a host sends `board` `{on}`; `meta.board` = `{by, name, open}` (open = everyone may draw,
+  on by default) and strokes live in `boardInk`, separate from the shared-screen `ink`. Ink messages with
+  `board: true` go to `onBoardInk` (same checks as `onInk`, the opener in the sharer's place). Closing the board
+  or ending the call clears it. The stage shows it like a shared screen (`StageItem` kind `board` in
+  `src/client/room/layout.ts`); a real screen share wins while both are on.

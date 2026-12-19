@@ -31,6 +31,7 @@ export interface RoomView {
   allow?: Allow; // what people who aren't hosts may do
   spotlight?: string | null; // a host put this person on everyone's stage
   pinned?: { id: string; name: string; text: string } | null; // a chat message a host pinned
+  board?: { by: string; name: string; open: boolean } | null; // the shared whiteboard, and whether everyone may draw
 }
 
 export interface LobbyPerson {

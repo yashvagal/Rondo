@@ -11,7 +11,8 @@ export interface ViewPrefs {
 
 export const DEFAULT_VIEW: ViewPrefs = { mode: "auto", hideNoVideo: false, showSelf: true };
 
-export type StageItem = { kind: "person" | "screen"; pid: string };
+// "board" is the shared whiteboard; its pid is the host who opened it.
+export type StageItem = { kind: "person" | "screen" | "board"; pid: string };
 
 export interface Arrangement {
   // One big item with a strip beside it (sidebar), one big item alone (spotlight), or an even grid.
@@ -25,10 +26,12 @@ export interface Arrangement {
 
 export function arrange(
   people: PersonView[],
-  opts: { selfPid: string | undefined; pinned: string | null; speaker: string | null; view: ViewPrefs },
+  opts: { selfPid: string | undefined; pinned: string | null; speaker: string | null; view: ViewPrefs; boardBy?: string | null },
 ): Arrangement {
   const { selfPid, pinned, speaker, view } = opts;
   const sharer = people.find((p) => p.tracks.screen);
+  // A shared screen wins over the whiteboard; the board comes back when the share stops.
+  const shared: StageItem | null = sharer ? { kind: "screen", pid: sharer.pid } : opts.boardBy ? { kind: "board", pid: opts.boardBy } : null;
   const pinnedPerson = pinned && people.some((p) => p.pid === pinned) ? pinned : null;
   const others = people.filter((p) => p.pid !== selfPid);
   const self = people.find((p) => p.pid === selfPid);
@@ -46,18 +49,18 @@ export function arrange(
   const loudest = (speaker && speaker !== selfPid && people.some((p) => p.pid === speaker) ? speaker : null) ?? others[0]?.pid ?? selfPid ?? null;
 
   let main: StageItem | null = null;
-  if (sharer) main = { kind: "screen", pid: sharer.pid };
+  if (shared) main = shared;
   else if (pinnedPerson) main = { kind: "person", pid: pinnedPerson };
   else if (view.mode === "spotlight" || view.mode === "sidebar") main = loudest ? { kind: "person", pid: loudest } : null;
 
   // Tiles mode keeps the even grid even when someone shares; the screen goes first in it.
   if (view.mode === "tiles" && !pinnedPerson) {
     const grid = visible.map(person);
-    if (sharer) grid.unshift({ kind: "screen", pid: sharer.pid });
+    if (shared) grid.unshift(shared);
     return { layout: "grid", main: null, strip: [], grid, floatingSelf };
   }
   // Alone, or just one other person with nothing shared: the grid already looks like a spotlight.
-  if (!main || (view.mode === "auto" && !sharer && !pinnedPerson)) {
+  if (!main || (view.mode === "auto" && !shared && !pinnedPerson)) {
     return { layout: "grid", main: null, strip: [], grid: visible.map(person), floatingSelf };
   }
   if (view.mode === "spotlight") return { layout: "spotlight", main, strip: [], grid: [], floatingSelf: !!self && others.length > 0 && !(main.kind === "person" && main.pid === selfPid) };
