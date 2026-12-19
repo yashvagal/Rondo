@@ -1,5 +1,6 @@
 // Swap Google Meet for a Rondo link on upcoming invites the host organizes. The host picks the events on
-// the home page; nothing changes without that. Each change is quiet (sendUpdates=none): guests on Google
+// the home page, or (for admins, Yash chose this Dec 19) Rondo swaps new invites on its own every 15 minutes:
+// only invites created after auto-swap was turned on for that calendar, each at most once (pickAuto). Each change is quiet (sendUpdates=none): guests on Google
 // Calendar see the new link on their copy, nobody gets an email. A repeating meeting is changed once, on the
 // series, and every occurrence opens the same Rondo room (the room id matches CalEvent.series).
 
@@ -15,6 +16,7 @@ export interface GSwapEvent {
   status?: string;
   summary?: string;
   start?: GTime;
+  created?: string;
   recurrence?: string[];
   organizer?: { email?: string; self?: boolean };
   attendees?: { email?: string; self?: boolean; resource?: boolean }[];
@@ -28,6 +30,7 @@ export interface SwapCandidate {
   start: number;
   recurring: boolean;
   guests: number; // people other than the host's own addresses
+  created: number; // when the invite was made (0 if Google didn't say)
 }
 
 const API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
@@ -46,7 +49,8 @@ export function pickSwappable(items: GSwapEvent[], owners: string[]): SwapCandid
     const start = Date.parse(e.start.dateTime);
     if (!Number.isFinite(start)) continue;
     const guests = (e.attendees ?? []).filter((a) => !a.self && !a.resource && !mine(a.email)).length;
-    out.push({ id: e.id, title: (e.summary || "Busy").slice(0, 120), start, recurring: !!e.recurrence?.length, guests });
+    const created = e.created ? Date.parse(e.created) : 0;
+    out.push({ id: e.id, title: (e.summary || "Busy").slice(0, 120), start, recurring: !!e.recurrence?.length, guests, created: Number.isFinite(created) ? created : 0 });
   }
   return out.sort((a, b) => b.guests - a.guests || a.start - b.start);
 }
@@ -68,7 +72,7 @@ export async function listSwappable(client: GoogleClient, link: GoogleLink, owne
     timeMax: new Date(now + 120 * 86400_000).toISOString(),
     singleEvents: "false",
     maxResults: "250",
-    fields: "items(id,status,summary,start,recurrence,organizer(email,self),attendees(email,self,resource),hangoutLink,conferenceData(conferenceSolution(key)))",
+    fields: "items(id,status,summary,start,created,recurrence,organizer(email,self),attendees(email,self,resource),hangoutLink,conferenceData(conferenceSolution(key)))",
   });
   const res = await fetch(`${API}?${q}`, { headers: { Authorization: `Bearer ${t.token}` } }).catch(() => null);
   if (!res?.ok) return { error: res?.status === 403 ? "google_api_off" : "google_unreachable" };
@@ -105,4 +109,9 @@ export async function swapEvents(client: GoogleClient, link: GoogleLink, jobs: S
     out.push(res?.ok ? { id: j.id, ok: true } : { id: j.id, ok: false, error: res?.status === 403 ? "no_edit" : "google_unreachable" });
   }
   return out;
+}
+
+// Which candidates the automatic swap may change: made after it was turned on, not swapped before.
+export function pickAuto(events: SwapCandidate[], since: number, done: Set<string>, max = 20): SwapCandidate[] {
+  return events.filter((e) => e.created >= since && !done.has(e.id)).slice(0, max);
 }

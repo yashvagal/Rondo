@@ -892,7 +892,7 @@ export function Home() {
           {me?.admin && feeds && !feeds.some((f) => f.google?.org === NIGHTINGALE) && (
             <NightingaleCalendar ready={!!me.googleOrgs?.includes(NIGHTINGALE)} onDone={load} />
           )}
-          {feeds?.some((f) => f.google) && <SwapMeet />}
+          {feeds?.some((f) => f.google) && <SwapMeet admin={!!me?.admin} />}
           {notice && (
             <p className="small" role="status">
               {notice}

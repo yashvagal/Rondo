@@ -35,6 +35,11 @@
   `<id>@<start>`), and patches each event with `conferenceDataVersion=1&sendUpdates=none`: Meet removed, location
   set to the guest link, one "Join on Rondo" line added to the notes. A repeating meeting is patched once on its
   series. Calendar events carry `series` (`CalEvent`, `src/worker/calendar.ts`) so every occurrence opens one room.
+  Automatic swap (Dec 19, Yash's choice instead of an org-wide Google Admin change): the 15-minute cron runs
+  `autoSwap` (`src/worker/index.ts`) for admin calendars connected with edit access: invites created after
+  `auto_swap.since` (`pickAuto`, by the event's `created` time) are swapped the same way, at most 20 a run, and each
+  event id goes into `auto_swapped` so it is never swapped twice (Meet put back by hand stays). A calendar seen for
+  the first time starts now. The home page's swap panel has a per-calendar switch (`PUT /api/host/google/swap/auto`).
 - **Files in call chat (Dec 10):** anyone let into the call (host or member token, then the Room DO's
   `/allowed`) can share pictures, video, audio, PDFs, Office, text and zip files up to 25 MB each (60 files or
   300 MB per room per day). The Worker stores the file (`src/worker/files.ts`), then posts it to the Room DO

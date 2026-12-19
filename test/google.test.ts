@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
 const { authUrl, cleanClient, cleanOrg, emailFromIdToken, makeState, mapGoogleEvents, parseLink, readState, GOOGLE_SCOPE, GOOGLE_EDIT_SCOPE, GOOGLE_PREFIX } = await import("../src/worker/google");
-const { pickSwappable, roomEventId, withRondoLine } = await import("../src/worker/gswap");
+const { pickAuto, pickSwappable, roomEventId, withRondoLine } = await import("../src/worker/gswap");
 
 const SECRET = "test-secret-0123456789";
 const ID = "123456789012-abcdefghijklmnop0123456789.apps.googleusercontent.com";
@@ -119,6 +119,17 @@ describe("swap Meet for Rondo", () => {
       ["chris1", 1, true],
       ["solo1", 0, false],
     ]);
+  });
+  it("swaps automatically only invites made after it was turned on, each once", () => {
+    const [made] = pickSwappable([{ id: "newone1", created: "2026-12-19T08:00:00Z", start: { dateTime: "2027-01-05T15:00:00Z" }, organizer: { self: true }, ...meet }], owners);
+    expect(made.created).toBe(Date.parse("2026-12-19T08:00:00Z"));
+    const [noDate] = pickSwappable([{ id: "oldone1", start: { dateTime: "2027-01-05T15:00:00Z" }, organizer: { self: true }, ...meet }], owners);
+    expect(noDate.created).toBe(0);
+    const since = Date.parse("2026-12-19T07:00:00Z");
+    const ev = (id: string, created: number) => ({ id, title: id, start: 1, recurring: false, guests: 1, created });
+    const list = [ev("before", since - 1), ev("after", since + 1), ev("again", since + 5), ev("unknown", 0)];
+    expect(pickAuto(list, since, new Set(["again"])).map((e) => e.id)).toEqual(["after"]);
+    expect(pickAuto(Array.from({ length: 30 }, (_, i) => ev(`e${i}`, since + i)), since, new Set()).length).toBe(20);
   });
   it("keys rooms like the home page does and adds one Rondo line", () => {
     expect(roomEventId({ id: "chris1", start: 5, recurring: true })).toBe("series:chris1");

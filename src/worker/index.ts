@@ -10,7 +10,7 @@ import { type Env, num } from "./env";
 import { type FileRow, checkUpload, deleteFile, expireFiles, fileLinkOk, saveFile, serveFile, signFileLink, storageCap, storageUsed } from "./files";
 import { cleanGiphyKey, forgetGiphyKey, loadGiphyKey, saveGiphyKey } from "./gifs";
 import { GOOGLE_ORGS, type GoogleClient, type GoogleOrg, authUrl, cleanClient, cleanOrg, exchangeCode, googleEvents, loadClient, makeState, parseLink, readState, redirectUri, revoke, saveClient, sealLink } from "./google";
-import { listSwappable, roomEventId, swapEvents } from "./gswap";
+import { listSwappable, pickAuto, roomEventId, swapEvents } from "./gswap";
 import { isAdmin, isPrivateOwner, ownersFor, parseHosts } from "./hosts";
 import { mediaProxy } from "./proxy";
 import { ROOM_CODE_RE, callaRoomCode, newRoomCode, randomId, signToken, verifyToken } from "./tokens";
@@ -471,7 +471,10 @@ async function handleSwap(request: Request, env: Env, owners: string[]): Promise
       continue;
     }
     const list = await listSwappable(client, link, owners);
-    accounts.push({ owner: r.owner_email, email: link.email, org: link.org ?? "curanostics.health", canEdit: true, error: list.error ?? null });
+    const auto = await env.DB.prepare("SELECT enabled, last_run_at, last_swapped FROM auto_swap WHERE owner_email = ?")
+      .bind(r.owner_email)
+      .first<{ enabled: number; last_run_at: number | null; last_swapped: number }>();
+    accounts.push({ owner: r.owner_email, email: link.email, org: link.org ?? "curanostics.health", canEdit: true, error: list.error ?? null, auto: auto ? !!auto.enabled : null });
     if (!list.events) continue;
     if (!body) {
       for (const e of list.events) events.push({ owner: r.owner_email, ...e });
@@ -491,6 +494,70 @@ async function handleSwap(request: Request, env: Env, owners: string[]): Promise
   }
   if (body) return err(404, "no_calendar", "That calendar isn't connected with edit access.");
   return json({ accounts, events });
+}
+
+// Turn the automatic swap on or off for one of this host's calendars (admins only, like the cron job).
+async function handleAutoSwap(request: Request, env: Env, owners: string[], admin: boolean): Promise<Response> {
+  if (!admin) return err(403, "admins_only");
+  if (request.method !== "PUT") return err(405, "method_not_allowed");
+  const body = await readJson<{ owner?: string; on?: boolean }>(request);
+  if (!body || typeof body.owner !== "string" || !owners.includes(body.owner) || typeof body.on !== "boolean") return err(400, "bad_request");
+  // Turning it on again starts from now, so invites made while it was off are left alone.
+  await env.DB.prepare(
+    `INSERT INTO auto_swap (owner_email, enabled, since) VALUES (?, ?, ?)
+     ON CONFLICT(owner_email) DO UPDATE SET enabled = excluded.enabled, since = CASE WHEN auto_swap.enabled = 0 AND excluded.enabled = 1 THEN excluded.since ELSE auto_swap.since END`,
+  )
+    .bind(body.owner, body.on ? 1 : 0, Date.now())
+    .run();
+  return json({ ok: true });
+}
+
+// Cron: swap Meet for Rondo on new invites an admin organizes, on calendars connected with edit access.
+// A calendar seen for the first time starts now, so invites that already exist are never touched.
+async function autoSwap(env: Env): Promise<void> {
+  const hosts = parseHosts(env.HOST_EMAILS);
+  const feeds = await env.DB.prepare("SELECT f.owner_email, a.enabled, a.since FROM calendar_feeds f LEFT JOIN auto_swap a ON a.owner_email = f.owner_email").all<{
+    owner_email: string;
+    enabled: number | null;
+    since: number | null;
+  }>();
+  const clients = clientCache(env);
+  for (const f of feeds.results) {
+    if (!isAdmin(hosts, f.owner_email) || f.enabled === 0) continue;
+    const link = await linkFor(env, f.owner_email);
+    const client = link?.canEdit ? await clients(link.org) : null;
+    if (!link?.canEdit || !client) continue;
+    const now = Date.now();
+    if (f.since === null) {
+      await env.DB.prepare("INSERT OR IGNORE INTO auto_swap (owner_email, since) VALUES (?, ?)").bind(f.owner_email, now).run();
+      continue;
+    }
+    const owners = ownersFor(hosts, f.owner_email);
+    const list = await listSwappable(client, link, owners, now);
+    let swapped = 0;
+    if (list.events?.length) {
+      const doneRows = await env.DB.prepare("SELECT event_id FROM auto_swapped WHERE owner_email = ?").bind(f.owner_email).all<{ event_id: string }>();
+      const picks = pickAuto(list.events, f.since, new Set(doneRows.results.map((d) => d.event_id)));
+      const jobs = [];
+      for (const e of picks) {
+        const code = await calendarRoomCode(f.owner_email, roomEventId(e));
+        await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'named', ?, ?)")
+          .bind(code, cleanName(e.title, "Meeting"), f.owner_email, now)
+          .run();
+        jobs.push({ id: e.id, url: `${env.PUBLIC_URL}/r/${code}` });
+      }
+      for (const r of jobs.length ? await swapEvents(client, link, jobs) : []) {
+        // Done or not ours to change: either way, never try this invite again.
+        if (r.ok || r.error === "not_organizer" || r.error === "not_found") {
+          await env.DB.prepare("INSERT OR IGNORE INTO auto_swapped (owner_email, event_id, at) VALUES (?, ?, ?)").bind(f.owner_email, r.id, now).run();
+        }
+        if (r.ok) swapped++;
+      }
+    }
+    await env.DB.prepare("UPDATE auto_swap SET last_run_at = ?, last_swapped = ?, last_error = ? WHERE owner_email = ?")
+      .bind(now, swapped, list.error ?? null, f.owner_email)
+      .run();
+  }
 }
 
 const G_COOKIE = "rondo_g";
@@ -513,6 +580,7 @@ function cookieValue(request: Request, name: string): string | null {
 async function handleGoogle(request: Request, env: Env, url: URL, parts: string[], email: string, owners: string[], admin: boolean): Promise<Response> {
   const method = request.method;
 
+  if (parts[3] === "swap" && parts[4] === "auto") return handleAutoSwap(request, env, owners, admin);
   if (parts[3] === "swap") return handleSwap(request, env, owners);
 
   // Each company (Curanostics, Nightingale) has its own OAuth client; ?org= picks which one.
@@ -871,5 +939,7 @@ export default {
         await cleanupCalla(env);
       })(),
     );
+    // Separate, so a failure above never stops it (and the other way round).
+    ctx.waitUntil(autoSwap(env).catch((e) => console.error("auto swap failed", e instanceof Error ? e.message : String(e))));
   },
 } satisfies ExportedHandler<Env>;

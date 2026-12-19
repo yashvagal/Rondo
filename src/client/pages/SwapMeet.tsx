@@ -16,6 +16,7 @@ interface Account {
   org: string;
   canEdit: boolean;
   error: string | null;
+  auto?: boolean | null; // automatic swap: null until the first run, which turns it on for admins
 }
 type Result = { id: string; ok: boolean; error?: string };
 
@@ -29,7 +30,7 @@ const WHY: Record<string, string> = {
 };
 
 // Swap Google Meet for a Rondo link on invites you organize. You pick which; changes are quiet (no emails).
-export function SwapMeet() {
+export function SwapMeet({ admin }: { admin: boolean }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<{ accounts: Account[]; events: Candidate[] } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -44,6 +45,15 @@ export function SwapMeet() {
       setData(await api<{ accounts: Account[]; events: Candidate[] }>("/api/host/google/swap"));
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Couldn't read your invites.");
+    }
+  };
+  const setAuto = async (owner: string, on: boolean) => {
+    setErr("");
+    try {
+      await api("/api/host/google/swap/auto", { method: "PUT", json: { owner, on } });
+      setData((d) => (d ? { ...d, accounts: d.accounts.map((a) => (a.owner === owner ? { ...a, auto: on } : a)) } : d));
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Couldn't change that.");
     }
   };
   const key = (c: Candidate) => `${c.owner}|${c.id}`;
@@ -104,6 +114,18 @@ export function SwapMeet() {
             <a href={`/api/host/google/start?org=${encodeURIComponent(a.org)}`}>Allow edits</a> (Google asks once).
           </p>
         ))}
+      {admin &&
+        data?.accounts
+          .filter((a) => a.canEdit)
+          .map((a) => (
+            <label key={`auto-${a.owner}`} className="swap-auto">
+              <input type="checkbox" checked={a.auto !== false} onChange={(e) => setAuto(a.owner, e.target.checked)} />
+              <span className="small">
+                Swap new invites automatically on {a.email}
+                <span className="muted"> · checked every 15 minutes, quietly. Invites made before this was on stay as they are; if you put Meet back on one, it stays.</span>
+              </span>
+            </label>
+          ))}
       {data && events.length === 0 && <p className="small muted">No upcoming invites of yours with a Meet link.</p>}
       {events.length > 0 && (
         <div className="swap-tools">
