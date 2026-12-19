@@ -737,7 +737,8 @@ export function Home() {
         live ? "Join now" : "Start"
       ) : (
         <>
-          Start<span className="hide-sm"> in Rondo</span>
+          <span className="hide-sm">Start in Rondo</span>
+          <span className="h-short">Start</span>
         </>
       );
     return it.kind === "calla" ? (

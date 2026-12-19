@@ -99,6 +99,8 @@
 .h-make { display: flex; gap: 8px; flex-wrap: wrap; }
 .h-make .input { flex: 1 1 180px; min-height: 40px; }
 .h-room { padding: 6px 0; }
+.h-short { display: none; }
+@media (max-width: 860px) { .h-short { display: inline; } }
 
 .h-state { font-size: 13px; font-weight: 600; }
 .h-state-good { color: var(--success); }
