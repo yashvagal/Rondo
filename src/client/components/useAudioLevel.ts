@@ -87,6 +87,12 @@ export function useLevel(track: MediaStreamTrack | null | undefined): number {
 }
 
 // Who is talking right now, from everyone's audio, with the hand-over rules in room/layout.
+// Seconds each person has spoken in this call, counted from the same level checks as the active speaker.
+// Kept for the page's lifetime; shown in Meeting details.
+const talked = new Map<string, number>();
+export const talkTimes = () => new Map(talked);
+export const TALK_RMS = 0.025;
+
 export function useActiveSpeaker(tracks: Record<string, MediaStreamTrack | null | undefined>): string | null {
   const [speaker, setSpeaker] = useState<string | null>(null);
   // Kept across joins and leaves so the stage doesn't jump when the list of people changes.
@@ -125,6 +131,7 @@ export function useActiveSpeaker(tracks: Record<string, MediaStreamTrack | null 
         let sum = 0;
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         levels[m.pid] = Math.sqrt(sum / buf.length);
+        if (levels[m.pid] > TALK_RMS) talked.set(m.pid, (talked.get(m.pid) ?? 0) + 0.2);
       }
       state.current = nextSpeaker(state.current, levels, Date.now());
       setSpeaker(state.current.current);

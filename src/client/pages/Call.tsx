@@ -44,6 +44,7 @@ import { type RoomSocket, useRoomSocket } from "../room/useRoomSocket";
 import type { Allow, PersonView } from "../room/types";
 import { ActivitiesPane, TimerPill, pendingPolls } from "./Activities";
 import { AdjustView, Clock, Ctl, DeviceMenu, MeetingInfo, SplitCtl } from "./CallBar";
+import { MutedNudge, SignalIcon, TalkTime, useMutedNudge, usePushToTalk } from "./CallExtras";
 import { ChatPane, MOD, type PanelKind, PanelShell, SettingsPane } from "./CallPanels";
 import { InkLayer } from "./Ink";
 import { Switch, useObs } from "./Join";
@@ -293,6 +294,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   };
   const toggleMicRef = useRef(toggleMic);
   toggleMicRef.current = toggleMic;
+  const talkingByKey = usePushToTalk(micOn, mayUnmute, () => local.mic.startBroadcasting(), () => local.mic.stopBroadcasting());
+  const [nudge, closeNudge] = useMutedNudge(local, micOn || talkingByKey);
 
   useEffect(() => {
     if (!rs.hostAsk) return;
@@ -580,6 +583,13 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
 
           <TimerPill rs={rs} onOpen={() => setPanel("activities")} />
 
+          {talkingByKey && (
+            <div className="ptt-pill" role="status">
+              Talking. Let go of Space to mute.
+            </div>
+          )}
+          {nudge && !ask && <MutedNudge canUnmute={mayUnmute} onUnmute={() => (closeNudge(), toggleMic())} onClose={closeNudge} />}
+
           {shown.floatingSelf && me && (
             <div className="self-float">
               <SelfTile local={local} name={me.name} pid={me.pid} hand={!!me.hand} />
@@ -658,6 +668,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           <Clock />
           <span className="bar-dot" aria-hidden="true" />
           <strong className="bar-title">{title}</strong>
+          <SignalIcon quality={call.connection === "connected" ? call.quality : null} />
           {room?.recording && <span className="rec-dot">REC</span>}
           {room?.locked && <Lock size={16} aria-label="Locked" />}
           {call.connection === "connecting" || call.connection === "disconnected" ? <span className="chip">Reconnecting...</span> : null}
@@ -718,7 +729,11 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         {menu === "mic" && <DeviceMenu kind="mic" local={local} onSettings={() => (setPanel("settings"), setMenu(null))} />}
         {menu === "camera" && <DeviceMenu kind="camera" local={local} onSettings={() => (setPanel("settings"), setMenu(null))} />}
         {menu === "view" && <AdjustView onClose={() => setMenu(null)} />}
-        {menu === "info" && <MeetingInfo title={title} code={code} onClose={() => setMenu(null)} />}
+        {menu === "info" && (
+          <MeetingInfo title={title} code={code} onClose={() => setMenu(null)}>
+            <TalkTime people={rs.people} />
+          </MeetingInfo>
+        )}
         {menu === "react" && (
           <div className="menu react-menu">
             <div className="react-bar">

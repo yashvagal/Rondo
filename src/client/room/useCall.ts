@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { combineLatest, of, switchMap } from "rxjs";
 import type { Local } from "../media/local";
 import { SelfRecorder } from "../media/recorder";
-import { bytesReceived } from "../media/stats";
+import { type Quality, bytesReceived, linkTotals, rateLink } from "../media/stats";
 import { wakeAudio } from "../media/wake";
 import type { TrackMeta } from "./types";
 
@@ -19,6 +19,7 @@ export interface CallState {
   partyTracks: PartyTracks | null;
   connection: RTCPeerConnectionState | "idle";
   error: string;
+  quality: Quality | null; // our own link to Cloudflare, rated every 5 seconds
 }
 
 export function useCall(opts: {
@@ -32,6 +33,7 @@ export function useCall(opts: {
   const { mediaToken, active, local, send, rec, onNotice } = opts;
   const [partyTracks, setPartyTracks] = useState<PartyTracks | null>(null);
   const [connection, setConnection] = useState<CallState["connection"]>("idle");
+  const [quality, setQuality] = useState<Quality | null>(null);
   const [error, setError] = useState("");
   const [generation, setGeneration] = useState(0);
   const sendRef = useRef(send);
@@ -118,6 +120,20 @@ export function useCall(opts: {
         } catch {}
       }, 30_000);
       subs.push({ unsubscribe: () => clearInterval(timer) });
+
+      // Connection quality for the signal icon, every 5 seconds from the same connection's stats.
+      let prev: { pc: RTCPeerConnection; lost: number; received: number } | null = null;
+      const q = window.setInterval(async () => {
+        const pc = currentPc;
+        if (!pc) return;
+        try {
+          const t = await linkTotals(pc);
+          const base = prev && prev.pc === pc ? prev : { lost: t.lost, received: t.received };
+          prev = { pc, lost: t.lost, received: t.received };
+          setQuality(rateLink({ rttMs: t.rttMs, lost: t.lost - base.lost, received: t.received - base.received }));
+        } catch {}
+      }, 5_000);
+      subs.push({ unsubscribe: () => clearInterval(q) });
     })();
     return () => {
       cancelled = true;
@@ -154,5 +170,5 @@ export function useCall(opts: {
     };
   }, [rec, active, local, onNotice]);
 
-  return { partyTracks, connection, error };
+  return { partyTracks, connection, error, quality };
 }

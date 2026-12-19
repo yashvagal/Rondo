@@ -635,6 +635,12 @@ export function SettingsPane({ local, rs, isHost }: { local: Local; rs: RoomSock
             </dd>
           </div>
           <div>
+            <dt>Talk while muted (hold)</dt>
+            <dd>
+              <kbd>Space</kbd>
+            </dd>
+          </div>
+          <div>
             <dt>Camera on or off</dt>
             <dd>
               <kbd>{MOD}</kbd> <kbd>E</kbd>

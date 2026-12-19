@@ -1,0 +1,24 @@
+/* Push to talk, the muted nudge, the connection signal and talk time (CallExtras.tsx). */
+.nudge {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  width: min(460px, calc(100% - 24px)); padding: 10px 10px 10px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 14px;
+}
+.nudge > svg { color: var(--danger); flex: none; }
+.nudge .grow { flex: 1; min-width: 160px; }
+.nudge-tip { width: 100%; font-size: 12px; color: var(--muted); }
+@media (hover: none) { .nudge-tip { display: none; } }
+.ptt-pill {
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 15; padding: 6px 14px; border-radius: 999px;
+  background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.signal { display: inline-flex; flex: none; }
+.signal-good { color: var(--success); }
+.signal-fair { color: var(--accent-ink); }
+.signal-poor { color: var(--danger); }
+.talk { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
+.talk-empty { margin: 0; padding-top: 10px; border-top: 1px solid var(--border); }
+.talk-row { display: grid; grid-template-columns: minmax(0, 1fr) 90px 44px; align-items: center; gap: 8px; font-size: 13px; }
+.talk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-bar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.talk-bar span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.talk-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }

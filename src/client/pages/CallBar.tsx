@@ -168,7 +168,7 @@ export function AdjustView({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function MeetingInfo({ title, code, onClose }: { title: string; code: string; onClose: () => void }) {
+export function MeetingInfo({ title, code, onClose, children }: { title: string; code: string; onClose: () => void; children?: ReactNode }) {
   const [copied, setCopied] = useState(false);
   const link = roomLink(code);
   return (
@@ -196,6 +196,7 @@ export function MeetingInfo({ title, code, onClose }: { title: string; code: str
         {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copied" : "Copy the invite link"}
       </button>
       <p className="small muted">Anyone with the link can ask to join. Nothing to install.</p>
+      {children}
     </div>
   );
 }
