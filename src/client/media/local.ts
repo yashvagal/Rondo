@@ -2,7 +2,7 @@
 import { getCamera, getMic, getScreenshare } from "partytracks/client";
 import { BehaviorSubject, type Observable } from "rxjs";
 import { pref, setPref } from "../api";
-import { type BgChoice, isBgChoice, loadCustom } from "./backgrounds";
+import { type BgChoice, PICTURES, brandAllowed, isBgChoice, loadCustom, loadPicture, roomBrand$ } from "./backgrounds";
 import { backgroundEffect, setBackground } from "./blur";
 import { noiseSuppression } from "./noise";
 
@@ -58,13 +58,23 @@ function createLocal() {
   const noise$ = new BehaviorSubject<boolean>(pref("noise", true));
 
   let fxOn = false;
+  let forced = false;
   bg$.subscribe((next) => {
-    setPref("bg", next);
+    if (!forced) setPref("bg", next);
     setBackground(next);
     const on = next !== "none";
     if (on && !fxOn) camera.addTransform(backgroundEffect);
     if (!on && fxOn) camera.removeTransform(backgroundEffect);
     fxOn = on;
+    if (PICTURES.some((p) => p.id === next)) void loadPicture(next);
+  });
+  // Another company's background never shows: in a Studiko room a saved Nightingale background falls back to
+  // blur (and the other way round), without changing the saved choice.
+  roomBrand$.subscribe((brand) => {
+    if (brandAllowed(bg$.value, brand)) return;
+    forced = true;
+    bg$.next("blur");
+    forced = false;
   });
   // A saved picture decodes after start-up; until then the camera shows blurred.
   if (bg$.value === "custom") loadCustom().then((ok) => ok || bg$.next("blur"));

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
-import { cleanCairnKey, shouldLog } from "../src/worker/cairn";
+import { cairnDb, cairnOrgFor, cleanCairnKey, cleanCairnOrg, shouldLog } from "../src/worker/cairn";
+import type { Env } from "../src/worker/env";
 import { linksIn, meetingNotes } from "../src/worker/notes";
 import { EMPTY_ACTIVITY } from "../src/shared/activity";
 
@@ -56,11 +57,20 @@ describe("Cairn key and logging rules", () => {
     expect(cleanCairnKey(` ck_${"a1".repeat(24)} `)).toBe(`ck_${"a1".repeat(24)}`);
     for (const k of ["", "ck_123", `sk_${"a1".repeat(24)}`, `ck_${"G1".repeat(24)}`, 42]) expect(cleanCairnKey(k)).toBeNull();
   });
-  it("never logs breakout rooms or private-domain rooms", () => {
+  it("never logs breakout rooms", () => {
     const m = { code: "abc", title: "T", kind: "named", owner: "yash@studiko.app", startedAt: 0, endedAt: 600_000, names: ["A", "B"], recorded: false };
     expect(shouldLog(m)).toBe(true);
     expect(shouldLog({ ...m, breakout: true })).toBe(false);
-    expect(shouldLog({ ...m, owner: "yash@nightingalesolution.com" })).toBe(false);
-    expect(shouldLog({ ...m, owner: "yash@curanostics.health" })).toBe(false);
+  });
+
+  it("keeps Nightingale and Curanostics rooms in the Nightingale workspace and everything else in Studiko", () => {
+    expect(cairnOrgFor("yash@nightingalesolution.com")).toBe("nightingale");
+    expect(cairnOrgFor("Yash@Curanostics.health")).toBe("nightingale");
+    for (const o of ["yashvagal@gmail.com", "calla", null, undefined, "x@nightingalesolution.com.evil.io"]) expect(cairnOrgFor(o)).toBe("studiko");
+    const env = { CAIRN_MEETINGS_DB: "studiko-db", CAIRN_MEETINGS_DB_NIGHTINGALE: "ng-db" } as unknown as Env;
+    expect(cairnDb(env, "nightingale")).toBe("ng-db");
+    expect(cairnDb(env, "studiko")).toBe("studiko-db");
+    expect(cleanCairnOrg("nightingale")).toBe("nightingale");
+    for (const o of [null, "", "NIGHTINGALE", "agency"]) expect(cleanCairnOrg(o)).toBe("studiko");
   });
 });

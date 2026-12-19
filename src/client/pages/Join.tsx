@@ -7,6 +7,7 @@ import { Picker } from "../components/Picker";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { VideoEl } from "../components/Tile";
 import { mirror$ } from "../media/callPrefs";
+import { type Brand as RoomBrand, roomBrand$ } from "../media/backgrounds";
 import { getLocal } from "../media/local";
 import { useSpeakers } from "../media/speaker";
 import { BackgroundPicker } from "./Backgrounds";
@@ -152,6 +153,18 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
   useEffect(() => {
     document.title = title ? `${title} · Rondo` : "Rondo";
   }, [title]);
+
+  // Which company background this room may use (hosts only; guests get none).
+  useEffect(() => {
+    if (!asHost) return roomBrand$.next(null);
+    let live = true;
+    api<{ brand: RoomBrand }>(`/api/host/rooms/${code}/brand`)
+      .then((r) => live && roomBrand$.next(r.brand === "nightingale" ? "nightingale" : "studiko"))
+      .catch(() => live && roomBrand$.next(null));
+    return () => {
+      live = false;
+    };
+  }, [code, asHost]);
 
   // Hosts see the guest link (/r/) in the address bar, so a link copied from the browser works for anyone.
   // The host page (/h/) sits behind the Cloudflare sign-in. A host who reloads /r/ is sent back to /h/ above.

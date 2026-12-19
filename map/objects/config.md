@@ -13,7 +13,8 @@
 `HOST_EMAILS`: exact addresses are admins (Yash's four); `@domain` entries let everyone at that domain host
 their own meetings (`@nightingalesolution.com` since Dec 9). Parsed in `src/worker/hosts.ts`; an empty list
 lets nobody host. The Access policy "Rondo hosts - Yash" must match (it includes the same domain).
-`CAIRN_URL` and `CAIRN_MEETINGS_DB` (vars) point at the "Rondo meetings" database in Cairn.
+`CAIRN_URL`, `CAIRN_MEETINGS_DB` (Studiko workspace) and `CAIRN_MEETINGS_DB_NIGHTINGALE` (Nightingale
+workspace, Nightingale and Curanostics rooms only) (vars) point at the two "Rondo meetings" databases in Cairn.
 The Calla webhook secret is not stored: it is derived from `TOKEN_SECRET` (`callaHookSecret`).
 
 Limits (vars): `CAP_WARN_GB` 500, `CAP_STOP_NEW_GB` 750, `CAP_HALT_GB` 900 (code caps it at 950),

@@ -1,7 +1,7 @@
 // Background picker: none, blur, Rondo's drawn backgrounds or your own picture (kept only in this browser).
 import { Ban, ImagePlus, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type BgChoice, PRESETS, clearCustom, customUrl, presetThumb, setCustom } from "../media/backgrounds";
+import { type BgChoice, PICTURES, PRESETS, roomBrand$, clearCustom, customUrl, pictureThumb, presetThumb, setCustom } from "../media/backgrounds";
 import { blurSupported } from "../media/blur";
 import type { Local } from "../media/local";
 import "./backgrounds.css";
@@ -17,6 +17,11 @@ export function useBg(local: Local): BgChoice {
 
 export function BackgroundPicker({ local }: { local: Local }) {
   const bg = useBg(local);
+  const [brand, setBrand] = useState(roomBrand$.value);
+  useEffect(() => {
+    const sub = roomBrand$.subscribe(setBrand);
+    return () => sub.unsubscribe();
+  }, []);
   const thumbs = useMemo(() => PRESETS.map((p) => ({ ...p, src: presetThumb(p.id) })), []);
   const [custom, setCustomUrl] = useState(() => customUrl());
   const [note, setNote] = useState("");
@@ -38,6 +43,12 @@ export function BackgroundPicker({ local }: { local: Local }) {
     if (bg === "custom") local.bg$.next("none");
   };
 
+  const tile = (id: string, name: string, src: string) => (
+    <button key={id} type="button" role="radio" aria-checked={bg === id} className="bgp-tile" onClick={() => pick(id)} title={name} aria-label={name}>
+      <img src={src} alt="" loading="lazy" />
+    </button>
+  );
+
   return (
     <div className="bgp">
       <div className="bgp-grid" role="radiogroup" aria-label="Background">
@@ -49,11 +60,6 @@ export function BackgroundPicker({ local }: { local: Local }) {
           <Sparkles size={18} aria-hidden="true" />
           <span>Blur</span>
         </button>
-        {thumbs.map((p) => (
-          <button key={p.id} type="button" role="radio" aria-checked={bg === p.id} className="bgp-tile" onClick={() => pick(p.id)} title={p.name} aria-label={p.name}>
-            <img src={p.src} alt="" />
-          </button>
-        ))}
         {custom ? (
           <span className="bgp-custom">
             <button type="button" role="radio" aria-checked={bg === "custom"} className="bgp-tile" onClick={() => pick("custom")} aria-label="Your picture" title="Your picture">
@@ -68,9 +74,19 @@ export function BackgroundPicker({ local }: { local: Local }) {
           <ImagePlus size={18} aria-hidden="true" />
           <span>{custom ? "Replace" : "Yours"}</span>
         </button>
+        {brand && (
+          <>
+            <div className="bgp-label">Company</div>
+            {PICTURES.filter((p) => p.group === "brand" && p.id === brand).map((p) => tile(p.id, p.name, pictureThumb(p.id)))}
+          </>
+        )}
+        <div className="bgp-label">Places</div>
+        {PICTURES.filter((p) => p.group === "place").map((p) => tile(p.id, p.name, pictureThumb(p.id)))}
+        <div className="bgp-label">Drawn</div>
+        {thumbs.map((p) => tile(p.id, p.name, p.src))}
       </div>
       <input ref={file} type="file" accept="image/*" hidden onChange={(e) => (onFile(e.target.files?.[0]), (e.target.value = ""))} />
-      <p className="small muted bgp-help">{note || "Done on this device. Your own picture stays in this browser."}</p>
+      <p className="small muted bgp-help">{note || "Done on this device. Your own picture stays in this browser. Place photos load from Unsplash."}</p>
     </div>
   );
 }

@@ -36,3 +36,14 @@ ISC License. partytracks Copyright Cloudflare, Inc.; Lucide Copyright Lucide Con
 `ical.js` 2.2.1 (Philipp Kewisch and contributors, Mozilla) is used unmodified to read calendar feeds.
 Mozilla Public License, Version 2.0 (https://mozilla.org/MPL/2.0/). Its source is available at
 https://github.com/kewisch/ical.js.
+
+## Background photos
+
+The place photos (loaded from images.unsplash.com when shown, not stored in this repo) (beach, lake, peaks, forest, night-sky, city, office, living-room, lounge, cafe, library) are
+from Unsplash and used under the Unsplash License (https://unsplash.com/license): free to use, no permission or
+credit needed, not to be sold unaltered or compiled into a competing photo service. Unsplash photo ids, in the
+same order: 1507525428034-b723cf961d3e, 1501785888041-af3ef285b470, 1506905925346-21bda4d32df4,
+1441974231531-c6227db76b6e, 1519681393784-d120267933ba, 1477959858617-67f85cf4f1df, 1497366811353-6870744d04b2,
+1505691938895-1758d7feb511, 1524758631624-e2822e304c36, 1501339847302-ac426a4a7cbb, 1507842217343-583bb7270b66.
+Unsplash resizes them to 1280x720. The Nightingale and Studiko backgrounds (public/backgrounds/*.svg) are our own
+marks, made for Rondo; their wordmarks are drawn as outlines from Tinos (Apache License 2.0) and Geist (SIL Open Font License 1.1).

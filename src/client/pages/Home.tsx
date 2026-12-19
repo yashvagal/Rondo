@@ -21,7 +21,7 @@ interface Me {
   admin: boolean;
   privateDomain: boolean;
   callaLinked: boolean;
-  cairnLog: boolean;
+  cairn: { studiko: boolean; nightingale: boolean };
   googleReady: boolean;
   gifsReady: boolean;
   googleOrgs?: string[];
@@ -150,7 +150,8 @@ function ConnectCalla() {
 }
 
 // Admins paste a Cairn API token once to save meeting notes to Cairn. The token is never shown again here.
-function CairnSetup({ onDone }: { onDone: () => void }) {
+function CairnSetup({ onDone, org }: { onDone: () => void; org: "studiko" | "nightingale" }) {
+  const ws = org === "nightingale" ? "Nightingale" : "Studiko";
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -160,7 +161,7 @@ function CairnSetup({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setErr("");
     try {
-      await api("/api/host/cairn", { method: "PUT", json: { key } });
+      await api(`/api/host/cairn?org=${org}`, { method: "PUT", json: { key } });
       setKey("");
       onDone();
     } catch (x) {
@@ -172,32 +173,40 @@ function CairnSetup({ onDone }: { onDone: () => void }) {
   if (!open) {
     return (
       <div className="empty" style={{ display: "grid", gap: 10, justifyItems: "center" }}>
-        <span>Save notes from your meetings to Cairn: who came, poll and Q&A results, the pinned message and links from chat.</span>
+        <span>
+          {org === "nightingale"
+            ? "Save notes from Nightingale and Curanostics meetings to the Nightingale workspace in Cairn, kept apart from Studiko."
+            : "Save notes from your other meetings to the Studiko workspace in Cairn: who came, poll and Q&A results, the pinned message and links from chat."}
+        </span>
         <button className="btn btn-sm" onClick={() => setOpen(true)}>
-          <KeyRound size={16} /> Connect Cairn
+          <KeyRound size={16} /> Connect {ws} Cairn
         </button>
       </div>
     );
   }
   return (
     <form className="banner" onSubmit={save} style={{ display: "grid", gap: 10 }}>
-      <strong>Save meeting notes to Cairn (one time)</strong>
+      <strong>Save {ws} meeting notes to Cairn (one time)</strong>
       <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
         <li>
           Open{" "}
           <a href="https://cairn.studiko.app" target="_blank" rel="noopener noreferrer">
             cairn.studiko.app
           </a>{" "}
-          in the Studiko workspace.
+          and switch to the {ws} workspace.
         </li>
-        <li>Go to Settings, then Connections, then API tokens. Name it Rondo, pick Read and write, and create it.</li>
+        <li>Go to Settings, then Connections, then API tokens. Name it Rondo, pick Read and write and This workspace, and create it.</li>
         <li>Copy the token (it starts with ck_) and paste it here.</li>
       </ol>
-      <label className="small" htmlFor="cairn-key">
-        Cairn API token
+      <label className="small" htmlFor={`cairn-key-${org}`}>
+        {ws} Cairn API token
       </label>
-      <input id="cairn-key" className="input" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} />
-      <span className="small muted">Each call with 2 or more people that lasts 2 minutes or more becomes a row in "Rondo meetings". Never private messages, files, recordings or captions. Meetings in Nightingale or Curanostics rooms are never saved.</span>
+      <input id={`cairn-key-${org}`} className="input" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} />
+      <span className="small muted">
+        {org === "nightingale"
+          ? `Each call in a Nightingale or Curanostics room with 2 or more people that lasts 2 minutes or more becomes a row in "Rondo meetings" in the Nightingale workspace, never in Studiko. Never private messages, files, recordings or captions; still keep patient and study details out of polls, questions and chat.`
+          : `Each call with 2 or more people that lasts 2 minutes or more becomes a row in "Rondo meetings" in the Studiko workspace. Nightingale and Curanostics rooms never go there. Never private messages, files, recordings or captions.`}
+      </span>
       <div style={{ display: "flex", gap: 8 }}>
         <button className="btn btn-primary" type="submit" disabled={busy || !key.trim()}>
           {busy ? "Checking..." : "Save"}
@@ -1001,9 +1010,14 @@ export function Home() {
               <GifSetup onDone={load} />
             </section>
           )}
-          {me?.admin && me.cairnLog === false && (
+          {me?.admin && me.cairn && !me.cairn.studiko && (
             <section className="h-card">
-              <CairnSetup onDone={load} />
+              <CairnSetup org="studiko" onDone={load} />
+            </section>
+          )}
+          {me?.admin && me.cairn && !me.cairn.nightingale && (
+            <section className="h-card">
+              <CairnSetup org="nightingale" onDone={load} />
             </section>
           )}
         </div>
@@ -1028,7 +1042,7 @@ export function Home() {
         </div>
         {me?.privateDomain && (
           <p className="banner">
-            You're signed in with a Nightingale address, so these meetings stay out of Cairn. Don't record, caption or share files about patient or study data: recordings and shared files are stored with Cloudflare and aren't covered by a BAA.
+            You're signed in with a Nightingale address, so meeting notes go only to the Nightingale workspace in Cairn, never to Studiko. Don't record, caption or share files about patient or study data: recordings and shared files are stored with Cloudflare and aren't covered by a BAA.
           </p>
         )}
         <div id="h-tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>

@@ -3,7 +3,7 @@
 
 import { queryWords, searchTranscript } from "../shared/transcriptSearch";
 import { hostEmail } from "./access";
-import { checkCairnKey, cleanCairnKey, loadCairnKey, saveCairnKey } from "./cairn";
+import { cairnOrgFor, checkCairnKey, cleanCairnKey, cleanCairnOrg, loadCairnKey, saveCairnKey } from "./cairn";
 import { type CalEvent, calendarRoomCode, cleanFeedUrl, joinLabel, openUrl, sealUrl } from "./calendar";
 import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
 import { type Env, num } from "./env";
@@ -164,7 +164,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       admin,
       privateDomain: isPrivateOwner(email),
       callaLinked: (calla?.n ?? 0) > 0 || !!hookSeen,
-      cairnLog: !!(env.CAIRN_MEETINGS_DB && (await loadCairnKey(env))),
+      cairn: { studiko: !!(env.CAIRN_MEETINGS_DB && (await loadCairnKey(env, "studiko"))), nightingale: !!(env.CAIRN_MEETINGS_DB_NIGHTINGALE && (await loadCairnKey(env, "nightingale"))) },
       googleReady: !!(await loadClient(env)),
       googleOrgs: await readyOrgs(env),
       gifsReady: !!(await loadGiphyKey(env)),
@@ -198,20 +198,23 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (parts[2] === "cairn" && parts.length === 3) {
     // Meeting notes to Cairn. Admins only; the token is sealed at rest and never sent back.
     if (!admin) return err(403, "admins_only", "Ask Yash to connect Cairn.");
-    if (method === "GET") return json({ configured: !!(await loadCairnKey(env)) });
+    const org = cleanCairnOrg(url.searchParams.get("org"));
+    const ws = org === "nightingale" ? "Nightingale" : "Studiko";
+    if (method === "GET") return json({ configured: !!(await loadCairnKey(env, org)) });
     if (method === "PUT") {
       const body = await readJson<{ key?: string }>(request, 1024);
       const key = cleanCairnKey(body?.key);
       if (!key) return err(400, "bad_key", "That doesn't look like a Cairn API token. It starts with ck_ and is 51 characters long.");
-      const check = await checkCairnKey(env, key);
-      if (check === "rejected") return err(400, "rejected", "Cairn didn't accept that token. Make a new read-and-write token in the Studiko workspace and paste it again.");
-      if (check === "no_database") return err(400, "no_database", "That token can't see the Rondo meetings database. Make the token in the Studiko workspace.");
+      const check = await checkCairnKey(env, org, key);
+      if (check === "rejected") return err(400, "rejected", `Cairn didn't accept that token. Make a new read-and-write token in the ${ws} workspace and paste it again.`);
+      if (check === "no_database") return err(400, "no_database", `That token can't see the Rondo meetings database. Make the token in the ${ws} workspace.`);
+      if (check === "too_wide") return err(400, "too_wide", `That token can also reach the other company's workspace. Make one with Reach set to This workspace, in the ${ws} workspace.`);
       if (check === "unreachable") return err(502, "unreachable", "Couldn't reach Cairn just now. Try again in a minute.");
-      await saveCairnKey(env, key);
+      await saveCairnKey(env, org, key);
       return json({ ok: true });
     }
     if (method === "DELETE") {
-      await saveCairnKey(env, null);
+      await saveCairnKey(env, org, null);
       return json({ ok: true });
     }
     return err(405, "method_not_allowed");
@@ -270,6 +273,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (!admin && !(await mayHost(env, code, owners))) return err(404, "no_room");
     const room = await getOrCreateCallaRoom(env, code, email);
     if (!room) return err(404, "no_room");
+    // Which company's background this room may use: Nightingale for Nightingale or Curanostics rooms.
+    if (parts[4] === "brand" && method === "GET") return json({ brand: cairnOrgFor(room.created_by) });
     if (parts[4] === "token" && method === "POST") {
       const body = await readJson<{ name?: string }>(request);
       const cap = await currentCap(env);
@@ -556,7 +561,7 @@ async function handleGoogle(request: Request, env: Env, url: URL, parts: string[
     if ("error" in exchanged) return backWithError(env, exchanged.error);
     const link = { ...exchanged, org: stateOrg };
     // File it under the Google account when that address is one of this host's, so a Curanostics calendar
-    // belongs to the Curanostics address (and stays out of Cairn) even if Yash signed in to Rondo with Gmail.
+    // belongs to the Curanostics address (and its notes go to the Nightingale workspace) even if Yash signed in to Rondo with Gmail.
     const owner = owners.includes(link.email) ? link.email : email;
     const now = Date.now();
     await env.DB.prepare(
@@ -826,7 +831,7 @@ const CSP = [
   "script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: blob: https://*.giphy.com",
+  "img-src 'self' data: blob: https://*.giphy.com https://images.unsplash.com",
   "media-src 'self' blob:",
   "connect-src 'self' wss: blob: data: https://cloudflareinsights.com https://api.giphy.com",
   "worker-src 'self' blob:",

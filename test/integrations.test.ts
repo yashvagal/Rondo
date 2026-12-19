@@ -89,11 +89,10 @@ describe("calla webhook", () => {
 
 describe("cairn log", () => {
   const base = { code: "abc-def-ghk", title: "Design review", kind: "named", owner: "yashvagal@gmail.com", startedAt: 0, endedAt: 30 * 60_000, names: ["Yash Vagal", "Ana Lima"], recorded: true };
-  it("logs real calls only, never Nightingale ones", () => {
+  it("logs real calls only", () => {
     expect(shouldLog(base)).toBe(true);
     expect(shouldLog({ ...base, names: ["Yash"] })).toBe(false);
     expect(shouldLog({ ...base, endedAt: 60_000 })).toBe(false);
-    expect(shouldLog({ ...base, owner: "yash@nightingalesolution.com" })).toBe(false);
   });
   it("writes first names, minutes and a recordings link", () => {
     const row = cairnRow(base, PUB);

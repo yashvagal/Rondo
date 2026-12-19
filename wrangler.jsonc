@@ -41,6 +41,8 @@
     // Cairn meeting log: "Rondo meetings" database in the Studiko workspace. The token is the CAIRN_API_KEY secret.
     "CAIRN_URL": "https://cairn.studiko.app",
     "CAIRN_MEETINGS_DB": "e0bdf1d1-8c3e-48c0-9e2c-c3b177aae9ff",
+    // Nightingale and Curanostics rooms go only here, the "Rondo meetings" database in the Nightingale workspace.
+    "CAIRN_MEETINGS_DB_NIGHTINGALE": "da8f78ea-0e07-4b0a-baba-114cb4a8ca57",
     "CAP_WARN_GB": "500",
     "CAP_STOP_NEW_GB": "750",
     "CAP_HALT_GB": "900",

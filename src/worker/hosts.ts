@@ -38,8 +38,9 @@ export function ownersFor(list: HostList, email: string): string[] {
   return isAdmin(list, e) ? list.emails : [e];
 }
 
-// Meetings owned by these domains are never copied to Cairn (Nightingale and Curanostics work stays out
-// of the Studiko workspace, and their meeting titles can name study partners).
+// Meetings owned by these domains are Nightingale's: their Cairn notes go only to the Nightingale workspace
+// (never Studiko, whose meeting titles can name study partners), and their rooms offer only the Nightingale
+// background (see cairn.ts and the brand route in index.ts).
 const PRIVATE_DOMAINS = ["nightingalesolution.com", "curanostics.health"];
 
 export function isPrivateOwner(email: string | null | undefined): boolean {

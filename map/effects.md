@@ -12,6 +12,7 @@
 | Postie D1 | `ops_reports` rows from host `rondo` | read by the status hub and Housekeeping tasks |
 | Calla (yashvagal/calla) | Rondo video location builds `/r/c-...` links | must match `callaRoomCode` |
 | Calla webhook | Yash's Calla account posts bookings to `/api/calla/hook` | set up from the "Connect Calla" card |
+| Cairn "Rondo meetings" (Nightingale) | database da8f78ea-0e07-4b0a-baba-114cb4a8ca57, Nightingale workspace; Nightingale and Curanostics rooms only | written with the Nightingale Cairn token pasted on the home page |
 | Cairn "Rondo meetings" | database e0bdf1d1-8c3e-48c0-9e2c-c3b177aae9ff, Studiko workspace | written with the Cairn token pasted on the home page (or CAIRN_API_KEY) |
 | Access policy "Rondo hosts - Yash" | also includes the domain nightingalesolution.com (Dec 9); guest app also bypasses /api/calla/* | |
 | Minuet (yashvagal/minuet) | tap client | plan in the Cairn Issues inbox |

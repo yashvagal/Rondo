@@ -48,13 +48,21 @@
   `cleanGif` only accepts https links on media*.giphy.com or i.giphy.com ending in .gif or .webp. Free key: 100
   searches an hour for everyone together. Tenor's API closed June 30, 2026, so GIPHY is the only option used.
 - **Cairn meeting notes:** when a call with 2+ people and 2+ minutes ends, the Room DO (`finishCall`,
-  `src/worker/room.ts:1030`) posts a row to Cairn's "Rondo meetings" database (`src/worker/cairn.ts`):
+  `src/worker/room.ts:1030`) posts a row to a "Rondo meetings" database in Cairn (`src/worker/cairn.ts`):
   title, date, minutes, first names, kind, room code, recordings link, and as the row's page the notes from
   `meetingNotes` (`src/worker/notes.ts`): poll results, questions with upvotes, the pinned message and links
   from public chat in that call, taken before the activity is cleared. Never private messages, files,
-  captions or audio. Rooms owned by Nightingale or Curanostics addresses and breakout rooms are never logged.
-  The token: an admin pastes it on the home page ("Connect Cairn", `PUT /api/host/cairn`, checked against the
-  database first), sealed in D1 `settings` as `cairn_key`; the `CAIRN_API_KEY` secret, if set, wins.
+  captions or audio. Breakout rooms are never logged.
+  Two companies kept apart (`cairnOrgFor`): rooms owned by Nightingale or Curanostics addresses go only to the
+  Nightingale workspace (`CAIRN_MEETINGS_DB_NIGHTINGALE`), every other room only to Studiko
+  (`CAIRN_MEETINGS_DB`). Each has its own token, pasted by an admin on the home page (`PUT /api/host/cairn?org=`),
+  sealed in D1 `settings` as `cairn_key` / `cairn_key:nightingale`. Before saving, the token must read its own
+  database and must NOT reach the other one (so an "All my workspaces" token is refused). The `CAIRN_API_KEY`
+  secret, if set, overrides the Studiko token only.
+- **Company backgrounds:** `GET /api/host/rooms/:code/brand` returns `nightingale` for Nightingale or
+  Curanostics rooms, else `studiko`; the join screen puts it in `roomBrand$` and the picker offers only that
+  company's background (guests get none). A saved background of the other company falls back to blur for
+  that room without changing the saved choice (`src/client/media/local.ts`).
 
 - **Calla Video:** Calla computes `callaRoomCode(bookingUid)` (`src/worker/tokens.ts:93`) and uses
   `https://rondo.studiko.app/r/<code>` as the meeting link. Guests get a virtual room; the host's first

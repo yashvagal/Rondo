@@ -29,7 +29,8 @@ export interface Env extends AccessEnv {
   // Cairn meeting log (optional): a Studiko workspace API token as a secret, and the "Rondo meetings" database id.
   CAIRN_API_KEY?: string;
   CAIRN_URL?: string;
-  CAIRN_MEETINGS_DB?: string;
+  CAIRN_MEETINGS_DB?: string; // Studiko workspace
+  CAIRN_MEETINGS_DB_NIGHTINGALE?: string; // Nightingale workspace (Nightingale and Curanostics rooms)
 }
 
 export const num = (v: string | undefined, d: number) => {

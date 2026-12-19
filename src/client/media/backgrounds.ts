@@ -1,5 +1,10 @@
-// Virtual backgrounds. The presets are drawn in code (no image files, nothing to license); a person's own
-// picture is shrunk in the browser and kept only in that browser's storage. Nothing here is uploaded.
+import { BehaviorSubject } from "rxjs";
+
+// Virtual backgrounds. Company backgrounds (Nightingale, Studiko) are SVG files in public/backgrounds; photos
+// of places load straight from Unsplash's image CDN (Unsplash License, and hotlinking is what Unsplash asks
+// for; see THIRD_PARTY_NOTICES.md): the picker's small previews and the chosen photo come from there, so the
+// browser showing the picker contacts Unsplash and nothing goes through Rondo; the presets are drawn in code; a person's own picture is shrunk in the browser and kept only in that browser's
+// storage. Nothing here is uploaded.
 
 export const BG_W = 1280;
 export const BG_H = 720;
@@ -114,8 +119,57 @@ export const PRESETS: Preset[] = [
   },
 ];
 
+export interface Picture {
+  id: string;
+  name: string;
+  group: "brand" | "place";
+  unsplash?: string; // Unsplash photo id for places
+}
+
+export const PICTURES: Picture[] = [
+  { id: "nightingale", name: "Nightingale", group: "brand" },
+  { id: "studiko", name: "Studiko", group: "brand" },
+  { id: "beach", name: "Beach", group: "place", unsplash: "1507525428034-b723cf961d3e" },
+  { id: "lake", name: "Mountain lake", group: "place", unsplash: "1501785888041-af3ef285b470" },
+  { id: "peaks", name: "Above the clouds", group: "place", unsplash: "1506905925346-21bda4d32df4" },
+  { id: "forest", name: "Forest", group: "place", unsplash: "1441974231531-c6227db76b6e" },
+  { id: "night-sky", name: "Night sky", group: "place", unsplash: "1519681393784-d120267933ba" },
+  { id: "city", name: "City skyline", group: "place", unsplash: "1477959858617-67f85cf4f1df" },
+  { id: "office", name: "Office", group: "place", unsplash: "1497366811353-6870744d04b2" },
+  { id: "living-room", name: "Living room", group: "place", unsplash: "1505691938895-1758d7feb511" },
+  { id: "lounge", name: "Lounge", group: "place", unsplash: "1524758631624-e2822e304c36" },
+  { id: "cafe", name: "Cafe", group: "place", unsplash: "1501339847302-ac426a4a7cbb" },
+  { id: "library", name: "Library", group: "place", unsplash: "1507842217343-583bb7270b66" },
+];
+
+const unsplash = (photo: string, w: number, h: number) => `https://images.unsplash.com/photo-${photo}?w=${w}&h=${h}&fit=crop&q=78&fm=jpg`;
+
+export function pictureUrl(id: string): string {
+  const p = PICTURES.find((x) => x.id === id);
+  if (!p) return "";
+  return p.unsplash ? unsplash(p.unsplash, 1280, 720) : `/backgrounds/${p.id}.svg`;
+}
+
+export function pictureThumb(id: string): string {
+  const p = PICTURES.find((x) => x.id === id);
+  if (!p) return "";
+  return p.unsplash ? unsplash(p.unsplash, 192, 108) : `/backgrounds/${p.id}.svg`;
+}
+
+// The company this room belongs to, which decides the one company background on offer: undefined until
+// known, null for guests (no company background), else the brand. Set by the join screen.
+export type Brand = "nightingale" | "studiko";
+export const BRANDS: string[] = ["nightingale", "studiko"];
+export const roomBrand$ = new BehaviorSubject<Brand | null | undefined>(undefined);
+
+export function brandAllowed(choice: BgChoice, brand: Brand | null | undefined): boolean {
+  return !BRANDS.includes(choice) || brand === undefined || choice === brand;
+}
+
+
+
 export function isBgChoice(v: unknown): v is BgChoice {
-  return typeof v === "string" && (v === "none" || v === "blur" || v === "custom" || PRESETS.some((p) => p.id === v));
+  return typeof v === "string" && (v === "none" || v === "blur" || v === "custom" || PRESETS.some((p) => p.id === v) || PICTURES.some((p) => p.id === v));
 }
 
 // Where to draw a src image so it covers dst with no bars (centered crop).
@@ -162,6 +216,25 @@ export function customUrl(): string | null {
   } catch {
     return null;
   }
+}
+
+// Fetch and decode a picture background into the cache. Until it is ready the camera shows blurred.
+export async function loadPicture(id: string): Promise<boolean> {
+  if (cache.has(id)) return true;
+  if (!PICTURES.some((p) => p.id === id)) return false;
+  const img = new Image();
+  img.crossOrigin = "anonymous"; // Unsplash sends CORS headers; without this the canvas would be tainted
+  img.src = pictureUrl(id);
+  try {
+    await img.decode();
+  } catch {
+    return false;
+  }
+  cache.set(id, paint((ctx, w, h) => {
+    const r = coverRect(img.naturalWidth, img.naturalHeight, w, h);
+    ctx.drawImage(img, r.x, r.y, r.w, r.h);
+  }));
+  return true;
 }
 
 // Load the saved custom picture into the cache (async because images decode later).
