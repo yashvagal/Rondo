@@ -30,6 +30,7 @@ export interface RoomView {
   ink?: boolean; // everyone may draw on the shared screen
   allow?: Allow; // what people who aren't hosts may do
   spotlight?: string | null; // a host put this person on everyone's stage
+  pinned?: { id: string; name: string; text: string } | null; // a chat message a host pinned
 }
 
 export interface LobbyPerson {
@@ -64,6 +65,8 @@ export interface ChatMsg {
   gif?: ChatGif;
   to?: string; // private message to this person
   toName?: string;
+  reply?: { id: string; name: string; text: string };
+  reacts?: Record<string, string[]>; // emoji -> pids
 }
 
 export interface CaptionLine {

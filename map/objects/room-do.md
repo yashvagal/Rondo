@@ -43,3 +43,7 @@ hibernation. Tags: `person`, `adapter`, `tap`.
   (polls with 2-6 options and host close/reopen/delete, questions with upvotes and host "answered", a host timer
   of 10 seconds to 3 hours). Each person gets `activityFor` (vote counts and their own pick, never who voted), in
   `welcome` and in `activity` messages with the server clock (`now`) so every timer ends together.
+- Chat extras (Dec 19): a `chat` message may carry `replyTo` (the reply quotes a snippet of a message the
+  sender can see; replying to a private message stays private to the same two), `chatReact` toggles one of six
+  emoji on a message (`toggleReact` in `src/shared/chatExtras.ts`, sent back as `chatUpdate` only to people who
+  can see it), and hosts `pin` one public message for everyone (`meta.pinned`, sent as `room.pinned`).

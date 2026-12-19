@@ -655,7 +655,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         </div>
         {panel && (
           <PanelShell active={panel} onTab={setPanel} onClose={() => setPanel(null)} unread={rs.unread} people={rs.people.length} waiting={isHost ? rs.lobby.length : 0} pending={pendingPolls(rs.activity)}>
-            {panel === "chat" && <ChatPane rs={rs} selfPid={selfPid ?? ""} code={code} token={rs.mediaToken} to={dmTo} onTo={setDmTo} canChat={isHost || allow.chat} />}
+            {panel === "chat" && <ChatPane rs={rs} selfPid={selfPid ?? ""} code={code} token={rs.mediaToken} to={dmTo} onTo={setDmTo} canChat={isHost || allow.chat} isHost={isHost} canReact={isHost || allow.react} />}
             {panel === "people" && <PeoplePane rs={rs} isHost={isHost} canChat={isHost || allow.chat} onMessage={openDm} />}
             {panel === "activities" && <ActivitiesPane rs={rs} isHost={isHost} canAsk={isHost || allow.chat} />}
             {panel === "settings" && <SettingsPane local={local} rs={rs} isHost={isHost} />}

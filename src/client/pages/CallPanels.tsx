@@ -10,9 +10,13 @@ import {
   MessageSquare,
   MicOff,
   Paperclip,
+  Pin,
+  PinOff,
   Play,
+  Reply,
   Settings,
   Shapes,
+  SmilePlus,
   SunMoon,
   Users,
   Video,
@@ -43,7 +47,9 @@ import type { Local } from "../media/local";
 import { speakerSupported } from "../media/speaker";
 import type { RoomSocket } from "../room/useRoomSocket";
 import { groupMessages, splitLinks } from "../room/chatText";
-import type { ChatFile, ChatGif, PersonView } from "../room/types";
+import type { ChatFile, ChatGif, ChatMsg, PersonView } from "../room/types";
+import { MSG_REACTIONS } from "../../shared/chatExtras";
+import "./chatx.css";
 import { GifPicker } from "./GifPicker";
 import { DeviceSelect, SpeakerSelect, Switch, useObs } from "./Join";
 
@@ -213,6 +219,8 @@ export function ChatPane({
   to,
   onTo,
   canChat,
+  isHost = false,
+  canReact = true,
 }: {
   rs: RoomSocket;
   selfPid: string;
@@ -221,8 +229,14 @@ export function ChatPane({
   to: PersonView | null;
   onTo: (p: PersonView | null) => void;
   canChat: boolean;
+  isHost?: boolean;
+  canReact?: boolean;
 }) {
   const [text, setText] = useState("");
+  const [replyTo, setReplyTo] = useState<ChatMsg | null>(null);
+  const [reactFor, setReactFor] = useState<string | null>(null);
+  // On touch screens a tap on a message shows its Reply, React and Pin buttons (there is no hover).
+  const [tapped, setTapped] = useState<string | null>(null);
   const [sending, setSending] = useState<{ name: string; pct: number } | null>(null);
   const [fileError, setFileError] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -276,8 +290,9 @@ export function ChatPane({
 
   const submit = () => {
     if (!text.trim()) return;
-    rs.send({ t: "chat", text, ...(to ? { to: to.pid } : {}) });
+    rs.send({ t: "chat", text, ...(to ? { to: to.pid } : {}), ...(replyTo ? { replyTo: replyTo.id } : {}) });
     setText("");
+    setReplyTo(null);
     requestAnimationFrame(grow);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -331,6 +346,19 @@ export function ChatPane({
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDragging(false)}
       onDrop={onDrop}
     >
+      {rs.room?.pinned && (
+        <div className="pinned">
+          <Pin size={14} aria-hidden="true" />
+          <button className="pinned-text" onClick={() => document.getElementById(`msg-${rs.room?.pinned?.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>
+            <b>{rs.room.pinned.name}</b> {rs.room.pinned.text}
+          </button>
+          {isHost && (
+            <button className="icon-btn" onClick={() => rs.send({ t: "pin", id: null })} aria-label="Unpin this message" title="Unpin">
+              <PinOff size={15} />
+            </button>
+          )}
+        </div>
+      )}
       <div className="panel-body chat-list" ref={list} onScroll={onScroll} aria-live="polite">
         {groups.length === 0 ? (
           <div className="panel-empty">
@@ -354,7 +382,49 @@ export function ChatPane({
                   {g.msgs.map((m) => (
                     <Fragment key={m.id}>
                       {m.to && <span className="private-tag">{mine ? `Private to ${m.toName ?? "them"}` : "Private to you"}</span>}
-                      {m.file ? <Attachment file={m.file} /> : m.gif ? <GifMessage gif={m.gif} /> : <div className={`bubble ${m.to ? "private" : ""}`}>{linkify(m.text)}</div>}
+                      <div className={`msg-line ${tapped === m.id ? "active" : ""}`} id={`msg-${m.id}`} onClick={(e) => !(e.target as HTMLElement).closest("a,button") && setTapped((v) => (v === m.id ? null : m.id))}>
+                        {m.reply && (
+                          <button className="msg-quote" onClick={() => document.getElementById(`msg-${m.reply?.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>
+                            <b>{m.reply.name}</b> {m.reply.text}
+                          </button>
+                        )}
+                        {m.file ? <Attachment file={m.file} /> : m.gif ? <GifMessage gif={m.gif} /> : <div className={`bubble ${m.to ? "private" : ""}`}>{linkify(m.text)}</div>}
+                        {m.reacts && Object.keys(m.reacts).length > 0 && (
+                          <div className="msg-reacts">
+                            {Object.entries(m.reacts).map(([e, who]) => (
+                              <button key={e} className={`msg-react ${who.includes(selfPid) ? "mine" : ""}`} onClick={() => rs.send({ t: "chatReact", id: m.id, emoji: e })} disabled={!canReact} aria-label={`${e} ${who.length}${who.includes(selfPid) ? ", including you" : ""}`}>
+                                {e} <span>{who.length}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div className="msg-tools">
+                          {canChat && (
+                            <button className="icon-btn" onClick={() => (setReplyTo(m), box.current?.focus())} aria-label="Reply" title="Reply">
+                              <Reply size={15} />
+                            </button>
+                          )}
+                          {canReact && (
+                            <button className="icon-btn" onClick={() => setReactFor((v) => (v === m.id ? null : m.id))} aria-label="React" title="React" aria-expanded={reactFor === m.id}>
+                              <SmilePlus size={15} />
+                            </button>
+                          )}
+                          {isHost && !m.to && (
+                            <button className="icon-btn" onClick={() => rs.send({ t: "pin", id: rs.room?.pinned?.id === m.id ? null : m.id })} aria-label={rs.room?.pinned?.id === m.id ? "Unpin" : "Pin for everyone"} title={rs.room?.pinned?.id === m.id ? "Unpin" : "Pin for everyone"}>
+                              {rs.room?.pinned?.id === m.id ? <PinOff size={15} /> : <Pin size={15} />}
+                            </button>
+                          )}
+                        </div>
+                        {reactFor === m.id && (
+                          <div className="msg-react-pick" role="group" aria-label="Pick a reaction">
+                            {MSG_REACTIONS.map((e) => (
+                              <button key={e} onClick={() => (rs.send({ t: "chatReact", id: m.id, emoji: e }), setReactFor(null))} aria-label={`React ${e}`}>
+                                {e}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </Fragment>
                   ))}
                 </div>
@@ -396,6 +466,17 @@ export function ChatPane({
               box.current?.focus();
             }}
           />
+        )}
+        {replyTo && (
+          <div className="private-chip reply-chip">
+            <Reply size={14} aria-hidden="true" />
+            <span className="grow">
+              Replying to <b>{replyTo.name}</b>: {replyTo.file ? replyTo.file.name : replyTo.gif ? "GIF" : replyTo.text.slice(0, 60)}
+            </span>
+            <button className="icon-btn" onClick={() => setReplyTo(null)} aria-label="Cancel the reply" title="Cancel reply">
+              <X className="icon" />
+            </button>
+          </div>
         )}
         {to && (
           <div className="private-chip">

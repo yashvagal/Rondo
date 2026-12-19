@@ -13,6 +13,7 @@ import { type ChatGif, cleanGif, loadGiphyKey } from "./gifs";
 import { MAX_STROKES, type Stroke, cleanLaser, cleanStroke, mayDraw, mayRemove } from "../shared/ink";
 import { type Allow, DEFAULT_ALLOW, allowNotices, cleanAllow, cleanNote } from "../shared/perms";
 import { type Activity, EMPTY_ACTIVITY, activityFor, applyActivity } from "../shared/activity";
+import { type ReplyRef, snippet, toggleReact } from "../shared/chatExtras";
 
 export interface TrackMeta {
   sessionId: string;
@@ -55,6 +56,7 @@ interface Meta {
   allow?: Allow; // what people who aren't hosts may do
   spotlight?: string | null; // pid a host put on everyone's stage
   cohosts?: string[]; // pids made co-hosts; they keep it if they reconnect
+  pinned?: string | null; // id of a chat message a host pinned for everyone
 }
 
 export interface ChatFile {
@@ -75,6 +77,8 @@ interface ChatMsg {
   gif?: ChatGif;
   to?: string; // a private message: only the sender and this person see it
   toName?: string;
+  reply?: ReplyRef;
+  reacts?: Record<string, string[]>; // emoji -> pids
 }
 
 // Drawings on the screen being shared now. `for` names that share, so a new share starts clean.
@@ -247,6 +251,15 @@ export class Room extends DurableObject<Env> {
     this.broadcast({ t: "chat", msg: m }, (p) => p.admitted && (!m.to || p.pid === m.pid || p.pid === m.to));
   }
 
+  private canSee(m: ChatMsg, pid: string) {
+    return !m.to || m.pid === pid || m.to === pid;
+  }
+
+  private pinnedView() {
+    const m = this.meta?.pinned ? this.chat.find((x) => x.id === this.meta?.pinned) : undefined;
+    return m ? { id: m.id, name: m.name, text: snippet(m, 140) } : null;
+  }
+
   private allow(): Allow {
     return { ...DEFAULT_ALLOW, ...this.meta?.allow };
   }
@@ -359,6 +372,7 @@ export class Room extends DurableObject<Env> {
         ink: this.ink.open,
         allow: this.allow(),
         spotlight: this.meta?.spotlight ?? null,
+        pinned: this.pinnedView(),
       },
       people: admitted.map((x) => ({ pid: x.pid, name: x.name, role: x.role, cohost: x.cohost, mic: x.mic, cam: x.cam, hand: x.hand, tracks: x.tracks })),
       lobby: p.role === "host" ? people.filter((x) => !x.admitted).map((x) => ({ pid: x.pid, name: x.name, since: x.joinedAt, note: x.note })) : undefined,
@@ -540,7 +554,10 @@ export class Room extends DurableObject<Env> {
         if (!isHost && !this.allow().chat) return;
         const to = typeof msg.to === "string" ? this.people().find((p) => p.admitted && p.pid === msg.to && p.pid !== me.pid) : undefined;
         if (typeof msg.to === "string" && !to) return;
-        const priv = to ? { to: to.pid, toName: to.name } : {};
+        // A reply quotes a message this person can see; a reply to a private message stays private to the same two.
+        const parent = typeof msg.replyTo === "string" ? this.chat.find((m) => m.id === msg.replyTo && this.canSee(m, me.pid)) : undefined;
+        const replyPriv = parent?.to && !to ? { to: parent.pid === me.pid ? parent.to : parent.pid, toName: parent.pid === me.pid ? parent.toName : parent.name } : {};
+        const priv = { ...(to ? { to: to.pid, toName: to.name } : replyPriv), ...(parent ? { reply: { id: parent.id, name: parent.name, text: snippet(parent) } } : {}) };
         if (msg.gif) {
           const gif = cleanGif(msg.gif);
           if (gif) await this.postChat({ id: randomId(10), pid: me.pid, name: me.name, text: "", at: Date.now(), gif, ...priv });
@@ -549,6 +566,16 @@ export class Room extends DurableObject<Env> {
         const text = String(msg.text || "").trim().slice(0, 2000);
         if (!text) return;
         await this.postChat({ id: randomId(10), pid: me.pid, name: me.name, text, at: Date.now(), ...priv });
+        return;
+      }
+      case "chatReact": {
+        if (!isHost && !this.allow().react) return;
+        const i = this.chat.findIndex((m) => m.id === msg.id && this.canSee(m, me.pid));
+        const next = i >= 0 ? toggleReact(this.chat[i], msg.emoji, me.pid) : null;
+        if (!next) return;
+        this.chat[i] = next;
+        await this.ctx.storage.put("chat", this.chat);
+        this.broadcast({ t: "chatUpdate", msg: next }, (p) => p.admitted && this.canSee(next, p.pid));
         return;
       }
       case "hand": {
@@ -632,6 +659,14 @@ export class Room extends DurableObject<Env> {
           this.send(sock, { t: "removed", by: me.name });
           sock.close(4005, "removed");
         }
+        this.broadcastState();
+        return;
+      }
+      case "pin": {
+        const m = typeof msg.id === "string" ? this.chat.find((x) => x.id === msg.id && !x.to) : undefined;
+        if (msg.id !== null && !m) return;
+        this.meta!.pinned = m ? m.id : null;
+        await this.saveMeta();
         this.broadcastState();
         return;
       }

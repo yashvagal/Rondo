@@ -1,0 +1,33 @@
+/* Replies, reactions on messages and the pinned bar in chat. */
+.msg-line { position: relative; display: grid; gap: 3px; justify-items: start; max-width: 100%; }
+.msg-group.mine .msg-line { justify-items: end; }
+.msg-quote {
+  max-width: 100%; padding: 4px 10px; border: 0; border-left: 3px solid var(--accent); border-radius: 8px; background: var(--surface-2);
+  color: var(--muted); font-size: 12.5px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.msg-quote b { color: var(--text); }
+.msg-reacts { display: flex; flex-wrap: wrap; gap: 4px; }
+.msg-react {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); font-size: 13px; cursor: pointer;
+}
+.msg-react span { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.msg-react.mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.msg-tools {
+  position: absolute; top: -30px; right: 0; z-index: 2; display: flex; gap: 2px; padding: 2px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity 0.12s;
+}
+.msg-tools .icon-btn { width: 30px; height: 30px; }
+.msg-line:hover .msg-tools, .msg-line:focus-within .msg-tools { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .msg-tools { display: none; }
+  .msg-line.active .msg-tools { display: flex; position: static; transform: none; opacity: 1; pointer-events: auto; box-shadow: none; }
+  .msg-tools .icon-btn { width: 40px; height: 40px; }
+}
+.msg-react-pick { display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
+.msg-react-pick button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; font-size: 19px; cursor: pointer; }
+.msg-react-pick button:hover { background: var(--surface-2); }
+.pinned { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.pinned > svg { color: var(--accent-ink); flex: none; }
+.pinned-text { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.reply-chip > svg { color: var(--accent-ink); flex: none; }

@@ -173,6 +173,9 @@ export function useRoomSocket(seat: Seat): RoomSocket {
             setChat((c) => [...c.slice(-199), m.msg]);
             setUnread((u) => u + 1);
             break;
+          case "chatUpdate":
+            setChat((c) => c.map((x) => (x.id === m.msg.id ? m.msg : x)));
+            break;
           case "react": {
             const r: Reaction = { id: nextId++, pid: m.pid, name: m.name, emoji: m.emoji, x: 8 + Math.random() * 74 };
             setReactions((rs) => [...rs.slice(-20), r]);
