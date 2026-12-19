@@ -24,6 +24,17 @@
   Google address when it is one of the host's own (so Curanostics stays a private owner). Events are read
   live from the Calendar API (expanded occurrences; cancelled, declined, out-of-office and working-location
   entries dropped) and never stored. Disconnect revokes the token at Google.
+  Since Dec 19 there is one OAuth client per company (`GOOGLE_ORGS` in `src/worker/google.ts`): Curanostics keeps
+  the `google_oauth_client` key, Nightingale uses `google_oauth_client:nightingalesolution.com`; `?org=` picks one
+  for setup and Connect, the signed state carries it, and the sealed link stores `o` (org) and `w` (may edit).
+  New connections ask for `calendar.events` (see and edit); old read-only ones keep reading and show "Allow edits".
+- **Swap Google Meet for Rondo** (Dec 19, `src/worker/gswap.ts`, `handleSwap` in `src/worker/index.ts`,
+  `src/client/pages/SwapMeet.tsx`): `GET /api/host/google/swap` lists the next 120 days of timed events with a
+  Meet link that each connected Google account organizes (`pickSwappable`); the host ticks which. `POST` re-reads
+  that list, makes the Rondo room keyed like the home page (`roomEventId`: `series:<id>` for repeating, else
+  `<id>@<start>`), and patches each event with `conferenceDataVersion=1&sendUpdates=none`: Meet removed, location
+  set to the guest link, one "Join on Rondo" line added to the notes. A repeating meeting is patched once on its
+  series. Calendar events carry `series` (`CalEvent`, `src/worker/calendar.ts`) so every occurrence opens one room.
 - **Files in call chat (Dec 10):** anyone let into the call (host or member token, then the Room DO's
   `/allowed`) can share pictures, video, audio, PDFs, Office, text and zip files up to 25 MB each (60 files or
   300 MB per room per day). The Worker stores the file (`src/worker/files.ts`), then posts it to the Room DO

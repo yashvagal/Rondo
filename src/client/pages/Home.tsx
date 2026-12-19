@@ -4,6 +4,7 @@ import { ApiError, api, avatarColor, initials, pref, roomLink, setPref } from ".
 import { Brand, Rings } from "../components/Brand";
 import { ThemeToggle } from "../components/ThemeToggle";
 import "./home.css";
+import { SwapMeet } from "./SwapMeet";
 import { PERSONAL_TITLE, type WeekItem, addToCalendarUrl, firstName, greeting, groupByDay, nextUp, parseJoinCode, startsIn, todayLine, usageWord } from "./homeLogic";
 
 interface RoomRow {
@@ -22,6 +23,7 @@ interface Me {
   cairnLog: boolean;
   googleReady: boolean;
   gifsReady: boolean;
+  googleOrgs?: string[];
   usage: { state: string; usedGb: number; thresholds: { warn: number; stopNew: number; halt: number }; exact: boolean };
 }
 interface RecRow {
@@ -75,6 +77,7 @@ interface Booking {
 interface CalItem {
   owner: string;
   id: string;
+  series?: string;
   title: string;
   startAt: number;
   endAt: number;
@@ -86,7 +89,10 @@ interface Feed {
   host: string;
   lastOkAt: number | null;
   error: string | null;
+  google?: { email: string; org: string; canEdit: boolean } | null;
 }
+
+const NIGHTINGALE = "nightingalesolution.com";
 function ConnectCalla() {
   const [hook, setHook] = useState<{ url: string; secret: string; events: string[] } | null>(null);
   const [copied, setCopied] = useState<"" | "url" | "secret">("");
@@ -208,8 +214,9 @@ function GifSetup({ onDone }: { onDone: () => void }) {
   );
 }
 
-// Admins paste the Google OAuth client here once. The secret goes straight to Rondo and is never shown again.
-function GoogleSetup({ onDone }: { onDone: () => void }) {
+// Admins paste the Google OAuth client here once per company. The secret goes straight to Rondo and is never shown again.
+function GoogleSetup({ onDone, org }: { onDone: () => void; org?: string }) {
+  const q = org ? `?org=${encodeURIComponent(org)}` : "";
   const [info, setInfo] = useState<{ configured: boolean; clientId: string | null; redirectUri: string } | null>(null);
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
@@ -217,16 +224,16 @@ function GoogleSetup({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    api<{ configured: boolean; clientId: string | null; redirectUri: string }>("/api/host/google/setup")
+    api<{ configured: boolean; clientId: string | null; redirectUri: string }>(`/api/host/google/setup${q}`)
       .then(setInfo)
       .catch(() => setInfo(null));
-  }, []);
+  }, [q]);
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setErr("");
     try {
-      await api("/api/host/google/setup", { method: "PUT", json: { clientId: id, clientSecret: secret } });
+      await api(`/api/host/google/setup${q}`, { method: "PUT", json: { clientId: id, clientSecret: secret } });
       setId("");
       setSecret("");
       onDone();
@@ -239,9 +246,9 @@ function GoogleSetup({ onDone }: { onDone: () => void }) {
   if (!info) return null;
   return (
     <form onSubmit={save} style={{ display: "grid", gap: 8, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-      <strong>Set up Google sign-in (admins, one time)</strong>
+      <strong>{org === NIGHTINGALE ? "Set up Google sign-in for Nightingale (one time)" : "Set up Google sign-in (admins, one time)"}</strong>
       <span className="small">
-        In Google Cloud, make a Web application client (audience Internal) with this redirect URI:{" "}
+        In Google Cloud{org === NIGHTINGALE ? ", in a project owned by nightingalesolution.com," : ""} make a Web application client (audience Internal) with this redirect URI:{" "}
         <code style={{ wordBreak: "break-all" }}>{info.redirectUri}</code>{" "}
         <button
           type="button"
@@ -363,6 +370,34 @@ function ConnectCalendar({ me, onDone }: { me: Me | null; onDone: () => void }) 
   );
 }
 
+// Nightingale's Google Workspace turns off the secret iCal address, so its calendar comes in through its own
+// Google sign-in client (made once in a Nightingale Cloud project).
+function NightingaleCalendar({ ready, onDone }: { ready: boolean; onDone: () => void }) {
+  const [setup, setSetup] = useState(false);
+  if (ready) {
+    return (
+      <p className="small muted h-quiet">
+        Nightingale calendar isn't connected. <a href={`/api/host/google/start?org=${NIGHTINGALE}`}>Connect it</a> while signed in to Google as yash@{NIGHTINGALE}.
+      </p>
+    );
+  }
+  if (!setup) {
+    return (
+      <p className="small muted h-quiet">
+        Nightingale calendar needs its own Google sign-in.{" "}
+        <button className="link-btn" onClick={() => setSetup(true)}>
+          Set it up
+        </button>
+      </p>
+    );
+  }
+  return (
+    <div className="banner">
+      <GoogleSetup org={NIGHTINGALE} onDone={onDone} />
+    </div>
+  );
+}
+
 const GOOGLE_ERRORS: Record<string, string> = {
   google_denied: "Google sign-in was cancelled, so nothing was connected.",
   google_state: "That Google sign-in expired or came from another window. Try Connect Google Calendar again.",
@@ -456,7 +491,7 @@ export function Home() {
   }, []);
 
   const calendarRoom = async (e: CalItem) => {
-    const r = await api<{ code: string }>("/api/host/calendar/room", { method: "POST", json: { owner: e.owner, id: e.id, title: e.title } });
+    const r = await api<{ code: string }>("/api/host/calendar/room", { method: "POST", json: { owner: e.owner, id: e.series ?? e.id, title: e.title } });
     return r.code;
   };
   const disconnectCalendar = async (owner: string) => {
@@ -771,11 +806,16 @@ export function Home() {
                 {f.error ? `${f.host}: ${f.error}` : `Synced with ${f.host}`}
                 {f.lastOkAt && !f.error ? <span className="muted"> · updated {clock(f.lastOkAt)}</span> : null}
               </span>
+              {f.google && !f.google.canEdit && <a href={`/api/host/google/start?org=${encodeURIComponent(f.google.org)}`}>Allow edits</a>}
               <button className="link-btn h-sync-off" onClick={() => disconnectCalendar(f.owner)}>
                 Disconnect
               </button>
             </p>
           ))}
+          {me?.admin && feeds && !feeds.some((f) => f.google?.org === NIGHTINGALE) && (
+            <NightingaleCalendar ready={!!me.googleOrgs?.includes(NIGHTINGALE)} onDone={load} />
+          )}
+          {feeds?.some((f) => f.google) && <SwapMeet />}
           {notice && (
             <p className="small" role="status">
               {notice}

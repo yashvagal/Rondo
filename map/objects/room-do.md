@@ -4,7 +4,8 @@
 hibernation. Tags: `person`, `adapter`, `tap`.
 
 - Storage keys: `meta` (title, waiting, locked, recording, transcript, endedAt, and since Dec 18 `allow`, `spotlight`, `cohosts`), `chat` (last 200, text, a shared file with its signed link, or a GIPHY GIF link),
-  `captions`, `adapters`, `ink` (drawings on the current shared screen, Dec 18), `admitted:<pid>`, `seen:<pid>`, `removed:<pid>`.
+  `captions`, `adapters`, `ink` (drawings on the current shared screen, Dec 18), `activity` (polls, questions and the
+  timer, Dec 19; cleared when the call ends), `admitted:<pid>`, `seen:<pid>`, `removed:<pid>`.
 - Per-socket attachment holds the person (name, role, admitted, mic/cam, hand, track metadata).
 - Internal routes (Worker only): `/halt` (cap), `/allowed?pid=` (media proxy and file upload check), `/file`
   (post a stored chat file as a message, Dec 10), `/status`
@@ -38,3 +39,7 @@ hibernation. Tags: `person`, `adapter`, `tap`.
   they get role "host" plus `cohost: true`, and a `role` message updates their browser), `allow`. `remove`
   refuses hosts. Chat messages with `to` are private: sent and replayed only to the two people. People in
   the lobby can send one `note` (140 characters) that hosts see.
+- Activities (Dec 19): `act` messages go to `onActivity`, which runs `applyActivity` in `src/shared/activity.ts`
+  (polls with 2-6 options and host close/reopen/delete, questions with upvotes and host "answered", a host timer
+  of 10 seconds to 3 hours). Each person gets `activityFor` (vote counts and their own pick, never who voted), in
+  `welcome` and in `activity` messages with the server clock (`now`) so every timer ends together.

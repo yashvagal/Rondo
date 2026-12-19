@@ -130,3 +130,22 @@
   .home .icon-btn { width: 44px; height: 44px; }
   .home .btn-sm { min-height: 44px; }
 }
+
+/* Swap Google Meet for Rondo (SwapMeet.tsx) */
+.swap-open { align-self: flex-start; }
+.swap { display: grid; gap: 10px; padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--soft); }
+.swap-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.swap-head h3 { margin: 0; font-size: 15px; }
+.swap-note { margin: 0; }
+.swap-warn { margin: 0; color: var(--danger); }
+.swap-tools { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; }
+.swap-list { display: grid; max-height: 420px; overflow-y: auto; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.swap-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; border-top: 1px solid var(--line); cursor: pointer; }
+.swap-row:first-child { border-top: 0; }
+.swap-row input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.swap-row.ok { opacity: 0.7; }
+.swap-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.swap-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swap-done { color: var(--success); flex: none; }
+.swap-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.h-sync > span:not(.h-sync-dot) { flex: 1 1 180px; min-width: 0; }

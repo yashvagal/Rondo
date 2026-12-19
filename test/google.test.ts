@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
-const { authUrl, cleanClient, emailFromIdToken, makeState, mapGoogleEvents, parseLink, readState, GOOGLE_SCOPE, GOOGLE_PREFIX } = await import("../src/worker/google");
+const { authUrl, cleanClient, cleanOrg, emailFromIdToken, makeState, mapGoogleEvents, parseLink, readState, GOOGLE_SCOPE, GOOGLE_EDIT_SCOPE, GOOGLE_PREFIX } = await import("../src/worker/google");
+const { pickSwappable, roomEventId, withRondoLine } = await import("../src/worker/gswap");
 
 const SECRET = "test-secret-0123456789";
 const ID = "123456789012-abcdefghijklmnop0123456789.apps.googleusercontent.com";
@@ -20,8 +21,9 @@ describe("Google client", () => {
     const u = new URL(authUrl({ PUBLIC_URL: "https://rondo.studiko.app" }, { id: ID, secret: "x" }, "st"));
     expect(u.origin).toBe("https://accounts.google.com");
     expect(u.searchParams.get("redirect_uri")).toBe("https://rondo.studiko.app/api/host/google/callback");
-    expect(u.searchParams.get("scope")).toBe(`openid email ${GOOGLE_SCOPE}`);
+    expect(u.searchParams.get("scope")).toBe(`openid email ${GOOGLE_EDIT_SCOPE}`);
     expect(GOOGLE_SCOPE).toContain("readonly");
+    expect(GOOGLE_EDIT_SCOPE).not.toContain("readonly");
     expect(u.searchParams.get("access_type")).toBe("offline");
     expect(u.searchParams.get("state")).toBe("st");
   });
@@ -31,6 +33,9 @@ describe("state", () => {
   it("round-trips and binds the host and nonce", async () => {
     const s = await makeState(SECRET, "yash@curanostics.health", "n1", 1000);
     expect(await readState(SECRET, s, 1001)).toEqual({ e: "yash@curanostics.health", n: "n1" });
+    const n = await makeState(SECRET, "yash@nightingalesolution.com", "n2", 1000, "nightingalesolution.com");
+    expect(await readState(SECRET, n, 1001)).toEqual({ e: "yash@nightingalesolution.com", n: "n2", o: "nightingalesolution.com" });
+    expect(cleanOrg("evil.com")).toBe("curanostics.health");
   });
   it("rejects expired, tampered or foreign state", async () => {
     const s = await makeState(SECRET, "a@b.co", "n1", 1000);
@@ -54,6 +59,7 @@ describe("tokens and links", () => {
   });
   it("tells a Google link from an iCal address", () => {
     expect(parseLink(`${GOOGLE_PREFIX}{"e":"a@b.co","rt":"r1"}`)).toEqual({ email: "a@b.co", refreshToken: "r1" });
+    expect(parseLink(`${GOOGLE_PREFIX}{"e":"a@b.co","rt":"r1","o":"nightingalesolution.com","w":1}`)).toEqual({ email: "a@b.co", refreshToken: "r1", org: "nightingalesolution.com", canEdit: true });
     expect(parseLink("https://calendar.google.com/calendar/ical/x/basic.ics")).toBeNull();
     expect(parseLink(`${GOOGLE_PREFIX}not json`)).toBeNull();
   });
@@ -78,8 +84,48 @@ describe("mapGoogleEvents", () => {
     expect(out[3]).toMatchObject({ allDay: true, title: "Busy" });
     expect(out[0].id).toBe(`a@${Date.parse("2026-12-11T14:00:00Z")}`);
   });
+
+  it("gives every occurrence of a repeating meeting the same series id", () => {
+    const out = mapGoogleEvents([
+      { id: "w_20261221T140000Z", recurringEventId: "w", summary: "Weekly", start: { dateTime: "2026-12-21T14:00:00Z" }, end: { dateTime: "2026-12-21T14:30:00Z" } },
+      { id: "w_20261228T140000Z", recurringEventId: "w", summary: "Weekly", start: { dateTime: "2026-12-28T14:00:00Z" }, end: { dateTime: "2026-12-28T14:30:00Z" } },
+      { id: "solo", summary: "Once", start: { dateTime: "2026-12-22T14:00:00Z" }, end: { dateTime: "2026-12-22T14:30:00Z" } },
+    ]);
+    expect(out.map((e) => e.series)).toEqual(["series:w", `solo@${Date.parse("2026-12-22T14:00:00Z")}`, "series:w"]);
+  });
   it("ignores a non-https link", () => {
     const [e] = mapGoogleEvents([{ id: "x", summary: "x", start: { dateTime: "2026-12-11T14:00:00Z" }, hangoutLink: "javascript:alert(1)" }]);
     expect(e.joinUrl).toBeNull();
+  });
+});
+
+describe("swap Meet for Rondo", () => {
+  const owners = ["yash@curanostics.health", "yash@nightingalesolution.com"];
+  const meet = { conferenceData: { conferenceSolution: { key: { type: "hangoutsMeet" } } } };
+  it("offers only timed Meet events this account organizes, guests first", () => {
+    const out = pickSwappable(
+      [
+        { id: "solo1", summary: "Placeholder", start: { dateTime: "2027-01-12T15:00:00Z" }, organizer: { self: true }, attendees: [{ email: "yash@curanostics.health", self: true }, { email: "Yash@NightingaleSolution.com" }], ...meet },
+        { id: "chris1", summary: "Mentorship", start: { dateTime: "2026-12-21T14:00:00Z" }, recurrence: ["RRULE:FREQ=WEEKLY"], organizer: { self: true }, attendees: [{ email: "chris@x.com" }, { email: "room@r", resource: true }], hangoutLink: "https://meet.google.com/a" },
+        { id: "theirs1", summary: "Their call", start: { dateTime: "2026-12-21T16:00:00Z" }, organizer: { email: "x@y.com" }, ...meet },
+        { id: "zoom1", summary: "Zoom", start: { dateTime: "2026-12-21T17:00:00Z" }, organizer: { self: true } },
+        { id: "allday1", summary: "Trip", start: { date: "2026-12-22" }, organizer: { self: true }, ...meet },
+        { id: "gone1", status: "cancelled", start: { dateTime: "2026-12-21T18:00:00Z" }, organizer: { self: true }, ...meet },
+        { id: "Bad-Id", start: { dateTime: "2026-12-21T18:00:00Z" }, organizer: { self: true }, ...meet },
+      ],
+      owners,
+    );
+    expect(out.map((e) => [e.id, e.guests, e.recurring])).toEqual([
+      ["chris1", 1, true],
+      ["solo1", 0, false],
+    ]);
+  });
+  it("keys rooms like the home page does and adds one Rondo line", () => {
+    expect(roomEventId({ id: "chris1", start: 5, recurring: true })).toBe("series:chris1");
+    expect(roomEventId({ id: "solo1", start: 5, recurring: false })).toBe("solo1@5");
+    const url = "https://rondo.studiko.app/r/abcdefghijkl";
+    expect(withRondoLine("Agenda", url)).toBe(`Join on Rondo: ${url}\n\nAgenda`);
+    expect(withRondoLine(`Join on Rondo: ${url}`, url)).toBe(`Join on Rondo: ${url}`);
+    expect(withRondoLine(undefined, url)).toBe(`Join on Rondo: ${url}`);
   });
 });

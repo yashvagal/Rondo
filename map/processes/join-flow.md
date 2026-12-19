@@ -17,3 +17,8 @@
 6. Host scope (`src/worker/hosts.ts`, `mayHost` in `src/worker/index.ts:525`): admins can host any room;
    domain hosts can host only rooms they made and Calla rooms for bookings they organize. Each host's home
    lists only their own rooms, Calla bookings and recordings.
+7. **Home page** (`src/client/pages/Home.tsx`, helpers in `src/client/pages/homeLogic.ts`, Dec 18): the join box
+   takes a code or any `/r/` or `/h/` link (`parseJoinCode`) and opens `/h/` for the host's own rooms, `/r/` for
+   anything else. Each host gets a standing named room titled "Personal room", made by the page on first load
+   (`POST /api/host/rooms`) and remembered in `localStorage` (`rondo-personalRoom`). "Add to calendar" is a plain
+   Google Calendar template link (`addToCalendarUrl`); no Google API or sign-in.

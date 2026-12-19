@@ -14,6 +14,8 @@ const dec = new TextDecoder();
 export interface CalEvent {
   id: string; // uid plus start, stable per occurrence
   uid: string;
+  // The same for every occurrence of a repeating meeting, so they all get one Rondo room and one link.
+  series: string;
   title: string;
   start: number;
   end: number;
@@ -126,7 +128,9 @@ export function parseIcs(ics: string, from: number, to: number): CalEvent[] {
     const description = text(item.description, 4000);
     const url = text(item.component.getFirstPropertyValue("url"), 500);
     const joinUrl = findJoinUrl(location, url, description);
-    out.push({ id: `${item.uid}@${s}`, uid: item.uid, title: text(item.summary, 120) || "Busy", start: s, end: e, allDay: start.isDate, location, joinUrl });
+    const id = `${item.uid}@${s}`;
+    const repeats = item.isRecurring() || item.isRecurrenceException();
+    out.push({ id, uid: item.uid, series: repeats ? `series:${item.uid}` : id, title: text(item.summary, 120) || "Busy", start: s, end: e, allDay: start.isDate, location, joinUrl });
   };
 
   for (const ev of masters.values()) {

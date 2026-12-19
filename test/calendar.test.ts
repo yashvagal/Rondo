@@ -74,6 +74,13 @@ describe("calendar feed", () => {
     expect(titles).toContain("Standup (moved) 2026-12-14T16:00:00.000Z");
     expect(titles).not.toContain("Standup 2026-12-14T14:00:00.000Z");
   });
+  it("gives a repeating meeting one series id, moved weeks included", () => {
+    const standups = parseIcs(ICS, Date.parse("2026-11-01T00:00:00Z"), to).filter((e) => e.uid === "standup@x");
+    expect(standups.length).toBeGreaterThan(1);
+    expect(new Set(standups.map((e) => e.series))).toEqual(new Set(["series:standup@x"]));
+    const once = events.find((e) => e.title === "Investor call")!;
+    expect(once.series).toBe(once.id);
+  });
   it("keeps one-off meetings, drops cancelled ones, flags all-day", () => {
     expect(titles).toContain("Investor call 2026-12-10T15:00:00.000Z");
     expect(titles.some((t) => t.startsWith("Cancelled"))).toBe(false);
