@@ -3,7 +3,7 @@
 // element so they follow the speaker picked in settings.
 import { applySpeaker } from "./speaker";
 
-export type Chime = "knock" | "chat" | "test";
+export type Chime = "knock" | "chat" | "test" | "timer";
 
 const RATE = 24000;
 const NOTES: Record<Chime, { freq: number; at: number; len: number; vol: number }[]> = {
@@ -12,6 +12,11 @@ const NOTES: Record<Chime, { freq: number; at: number; len: number; vol: number 
     { freq: 880, at: 0.14, len: 0.5, vol: 0.22 },
   ],
   chat: [{ freq: 1046.5, at: 0, len: 0.2, vol: 0.12 }],
+  timer: [
+    { freq: 783.99, at: 0, len: 0.22, vol: 0.2 },
+    { freq: 783.99, at: 0.3, len: 0.22, vol: 0.2 },
+    { freq: 1046.5, at: 0.6, len: 0.55, vol: 0.22 },
+  ],
   test: [
     { freq: 523.25, at: 0, len: 0.45, vol: 0.25 },
     { freq: 659.25, at: 0.18, len: 0.45, vol: 0.25 },

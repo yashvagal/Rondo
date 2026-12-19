@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Subject } from "rxjs";
 import { type Seat, saveSeat } from "../api";
+import type { ActivityView } from "../../shared/activity";
 import type { Stroke } from "./ink";
 import type { CaptionLine, ChatMsg, LobbyPerson, PersonView, Phase, RoomView } from "./types";
 
@@ -25,7 +26,7 @@ export interface RoomSocket {
   markRead: () => void;
   captions: CaptionLine[];
   reactions: Reaction[];
-  notices: { id: number; text: string }[];
+  notices: Notice[];
   dismissNotice: (id: number) => void;
   rec: { id: string; recToken: string } | null;
   mediaToken: string | null;
@@ -37,7 +38,18 @@ export interface RoomSocket {
   ink: Stroke[];
   // A host asked you to unmute, or turned screen sharing off while you were sharing.
   hostAsk: { kind: "unmute" | "stopShare"; by: string; at: number } | null;
+  activity: ActivityView;
+  // Server clock minus this browser's clock, so a timer ends at the same moment for everyone.
+  clockSkew: number;
 }
+
+export interface Notice {
+  id: number;
+  text: string;
+  act?: "activities";
+}
+
+const NO_ACTIVITY: ActivityView = { polls: [], questions: [], timer: null };
 
 export interface LaserDot {
   pid: string;
@@ -65,13 +77,15 @@ export function useRoomSocket(seat: Seat): RoomSocket {
   const [captions, setCaptions] = useState<CaptionLine[]>([]);
   const [reactions, setReactions] = useState<Reaction[]>([]);
   const [reactionCount, setReactionCount] = useState(0);
-  const [notices, setNotices] = useState<{ id: number; text: string }[]>([]);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [rec, setRec] = useState<RoomSocket["rec"]>(null);
   const [mediaToken, setMediaToken] = useState<string | null>(seat.host ? seat.token : (seat.memberToken ?? null));
   const [mutedBy, setMutedBy] = useState<RoomSocket["mutedBy"]>(null);
   const [gifKey, setGifKey] = useState<string | null>(null);
   const [ink, setInk] = useState<Stroke[]>([]);
   const [hostAsk, setHostAsk] = useState<RoomSocket["hostAsk"]>(null);
+  const [activity, setActivity] = useState<ActivityView>(NO_ACTIVITY);
+  const [clockSkew, setClockSkew] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   // The room forgets a person's tracks when their socket drops, so the last list goes out again after
   // every reconnect. Without it others lost our video and sound until we toggled something.
@@ -79,9 +93,9 @@ export function useRoomSocket(seat: Seat): RoomSocket {
   const seatRef = useRef(seat);
   const doneRef = useRef(false);
 
-  const notice = useCallback((text: string) => {
+  const notice = useCallback((text: string, act?: Notice["act"]) => {
     const id = nextId++;
-    setNotices((n) => [...n.slice(-3), { id, text }]);
+    setNotices((n) => [...n.slice(-3), { id, text, act }]);
     setTimeout(() => setNotices((n) => n.filter((x) => x.id !== id)), 7000);
   }, []);
 
@@ -137,6 +151,8 @@ export function useRoomSocket(seat: Seat): RoomSocket {
             if (m.chat) setChat(m.chat);
             if (typeof m.gifKey === "string") setGifKey(m.gifKey);
             if (Array.isArray(m.ink)) setInk(m.ink);
+            if (m.activity) setActivity(m.activity);
+            if (typeof m.now === "number") setClockSkew(m.now - Date.now());
             setPhase(m.you.admitted ? "in" : "lobby");
             if (m.you.admitted && lastTracks.current && ws.readyState === 1) ws.send(lastTracks.current);
             break;
@@ -191,7 +207,11 @@ export function useRoomSocket(seat: Seat): RoomSocket {
             setYou((y) => (y ? { ...y, role: m.role } : y));
             break;
           case "notice":
-            notice(m.text);
+            notice(m.text, m.act === "activities" ? "activities" : undefined);
+            break;
+          case "activity":
+            setActivity(m.activity);
+            if (typeof m.now === "number") setClockSkew(m.now - Date.now());
             break;
           case "ink":
             if (m.op === "add") setInk((s) => (s.some((x) => x.id === m.stroke.id) ? s : [...s, m.stroke]));
@@ -278,5 +298,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
     reactionCount,
     ink,
     hostAsk,
+    activity,
+    clockSkew,
   };
 }

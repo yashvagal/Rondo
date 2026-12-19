@@ -12,6 +12,7 @@ import {
   Paperclip,
   Play,
   Settings,
+  Shapes,
   SunMoon,
   Users,
   Video,
@@ -46,7 +47,7 @@ import type { ChatFile, ChatGif, PersonView } from "../room/types";
 import { GifPicker } from "./GifPicker";
 import { DeviceSelect, SpeakerSelect, Switch, useObs } from "./Join";
 
-export type PanelKind = "chat" | "people" | "settings";
+export type PanelKind = "chat" | "people" | "activities" | "settings";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = isMac ? "⌘" : "Ctrl";
@@ -60,6 +61,7 @@ export function PanelShell({
   unread,
   people,
   waiting,
+  pending = 0,
   children,
   className = "",
   ...rest
@@ -70,11 +72,13 @@ export function PanelShell({
   unread: number;
   people: number;
   waiting: number;
+  pending?: number; // open polls you haven't answered
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, "children">) {
   const tabs: { id: PanelKind; label: string; icon: ReactNode; badge?: number; muted?: number }[] = [
     { id: "chat", label: "Chat", icon: <MessageSquare size={16} />, badge: active === "chat" ? 0 : unread },
     { id: "people", label: "People", icon: <Users size={16} />, badge: waiting, muted: waiting ? undefined : people },
+    { id: "activities", label: "Activities", icon: <Shapes size={16} />, badge: active === "activities" ? 0 : pending },
     { id: "settings", label: "Settings", icon: <Settings size={16} /> },
   ];
   return (
@@ -89,12 +93,13 @@ export function PanelShell({
               aria-selected={active === t.id}
               aria-controls={`pane-${t.id}`}
               className="panel-tab"
+              title={t.label}
               onClick={() => onTab(t.id)}
             >
               {t.icon}
-              <span>{t.label}</span>
+              <span className={active === t.id ? undefined : "sr-only"}>{t.label}</span>
               {t.badge ? (
-                <span className="tab-count" aria-label={t.id === "people" ? `${t.badge} waiting` : `${t.badge} unread`}>
+                <span className="tab-count" aria-label={t.id === "people" ? `${t.badge} waiting` : t.id === "activities" ? `${t.badge} new` : `${t.badge} unread`}>
                   {t.badge > 99 ? "99+" : t.badge}
                 </span>
               ) : t.muted ? (

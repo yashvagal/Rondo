@@ -19,6 +19,7 @@ import {
   PhoneOff,
   PictureInPicture2,
   Settings,
+  Shapes,
   ShieldCheck,
   Smile,
   Star,
@@ -41,6 +42,7 @@ import { type StageItem, arrange, gridFor } from "../room/layout";
 import { useCall } from "../room/useCall";
 import { type RoomSocket, useRoomSocket } from "../room/useRoomSocket";
 import type { Allow, PersonView } from "../room/types";
+import { ActivitiesPane, TimerPill, pendingPolls } from "./Activities";
 import { AdjustView, Clock, Ctl, DeviceMenu, MeetingInfo, SplitCtl } from "./CallBar";
 import { ChatPane, MOD, type PanelKind, PanelShell, SettingsPane } from "./CallPanels";
 import { InkLayer } from "./Ink";
@@ -523,7 +525,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         : null;
 
   const lobbyNames = new Set(rs.lobby.map((l) => l.name));
-  const notices = [...rs.notices.filter((n) => !n.text.endsWith("is waiting to join.") || lobbyNames.has(n.text.replace(" is waiting to join.", ""))).map((n) => ({ key: `r${n.id}`, text: n.text, dismiss: () => rs.dismissNotice(n.id) })), ...localNotices.map((t, i) => ({ key: `l${i}`, text: t, dismiss: () => setLocalNotices((n) => n.filter((x) => x !== t)) }))];
+  const notices = [...rs.notices.filter((n) => !n.text.endsWith("is waiting to join.") || lobbyNames.has(n.text.replace(" is waiting to join.", ""))).map((n) => ({ key: `r${n.id}`, text: n.text, act: n.act, dismiss: () => rs.dismissNotice(n.id) })), ...localNotices.map((t, i) => ({ key: `l${i}`, text: t, act: undefined, dismiss: () => setLocalNotices((n) => n.filter((x) => x !== t)) }))];
   const room = rs.room;
   const title = room?.title ?? seat.title;
   const code = room?.code ?? seat.code;
@@ -576,6 +578,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             </div>
           )}
 
+          <TimerPill rs={rs} onOpen={() => setPanel("activities")} />
+
           {shown.floatingSelf && me && (
             <div className="self-float">
               <SelfTile local={local} name={me.name} pid={me.pid} hand={!!me.hand} />
@@ -625,6 +629,11 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
                       See
                     </button>
                   )}
+                  {n.act === "activities" && (
+                    <button className="btn btn-sm btn-primary" onClick={() => (setPanel("activities"), n.dismiss())}>
+                      Vote
+                    </button>
+                  )}
                   <button className="icon-btn" onClick={n.dismiss} aria-label="Dismiss">
                     <X className="icon" />
                   </button>
@@ -635,9 +644,10 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           )}
         </div>
         {panel && (
-          <PanelShell active={panel} onTab={setPanel} onClose={() => setPanel(null)} unread={rs.unread} people={rs.people.length} waiting={isHost ? rs.lobby.length : 0}>
+          <PanelShell active={panel} onTab={setPanel} onClose={() => setPanel(null)} unread={rs.unread} people={rs.people.length} waiting={isHost ? rs.lobby.length : 0} pending={pendingPolls(rs.activity)}>
             {panel === "chat" && <ChatPane rs={rs} selfPid={selfPid ?? ""} code={code} token={rs.mediaToken} to={dmTo} onTo={setDmTo} canChat={isHost || allow.chat} />}
             {panel === "people" && <PeoplePane rs={rs} isHost={isHost} canChat={isHost || allow.chat} onMessage={openDm} />}
+            {panel === "activities" && <ActivitiesPane rs={rs} isHost={isHost} canAsk={isHost || allow.chat} />}
             {panel === "settings" && <SettingsPane local={local} rs={rs} isHost={isHost} />}
           </PanelShell>
         )}
@@ -694,6 +704,9 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           </SideBtn>
           <SideBtn label="Chat" on={panel === "chat"} count={panel === "chat" ? 0 : rs.unread} onClick={() => togglePanel("chat")}>
             <MessageSquare className="icon" />
+          </SideBtn>
+          <SideBtn label="Activities: polls, Q&A and timer" on={panel === "activities"} count={panel === "activities" ? 0 : pendingPolls(rs.activity)} onClick={() => togglePanel("activities")}>
+            <Shapes className="icon" />
           </SideBtn>
           {isHost && (
             <SideBtn label="Host controls" on={menu === "host"} onClick={() => toggle("host")}>
@@ -797,6 +810,9 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             )}
             <button className="show-sm" onClick={() => togglePanel("people")}>
               <Users size={18} /> People <span className="menu-state">{isHost && rs.lobby.length ? `${rs.lobby.length} waiting` : rs.people.length}</span>
+            </button>
+            <button className="show-sm" onClick={() => togglePanel("activities")}>
+              <Shapes size={18} /> Activities <span className="menu-state">{pendingPolls(rs.activity) ? "New poll" : rs.activity.timer ? "Timer on" : ""}</span>
             </button>
             <button className="show-sm" onClick={() => setMenu("info")}>
               <Info size={18} /> Meeting details

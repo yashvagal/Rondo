@@ -12,6 +12,7 @@ import { logMeeting } from "./cairn";
 import { type ChatGif, cleanGif, loadGiphyKey } from "./gifs";
 import { MAX_STROKES, type Stroke, cleanLaser, cleanStroke, mayDraw, mayRemove } from "../shared/ink";
 import { type Allow, DEFAULT_ALLOW, allowNotices, cleanAllow, cleanNote } from "../shared/perms";
+import { type Activity, EMPTY_ACTIVITY, activityFor, applyActivity } from "../shared/activity";
 
 export interface TrackMeta {
   sessionId: string;
@@ -101,6 +102,7 @@ export class Room extends DurableObject<Env> {
   private adapters = new Map<string, string>(); // pid -> adapterId
   private speakerIndex = new Map<string, number>();
   private ink: Ink = { for: null, open: false, strokes: [] };
+  private activity: Activity = EMPTY_ACTIVITY;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -111,6 +113,7 @@ export class Room extends DurableObject<Env> {
       const ad = await ctx.storage.get<[string, string][]>("adapters");
       if (ad) this.adapters = new Map(ad);
       this.ink = (await ctx.storage.get<Ink>("ink")) ?? this.ink;
+      this.activity = (await ctx.storage.get<Activity>("activity")) ?? EMPTY_ACTIVITY;
     });
   }
 
@@ -271,7 +274,7 @@ export class Room extends DurableObject<Env> {
     }
     const gifKey = await loadGiphyKey(this.env).catch(() => null);
     const chat = this.chat.filter((m) => !m.to || m.pid === person.pid || m.to === person.pid).slice(-100);
-    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat, captions: this.captions.slice(-50), gifKey, ink: this.ink.strokes }));
+    ws.send(JSON.stringify({ t: "welcome", you: this.you(person), memberToken, chat, captions: this.captions.slice(-50), gifKey, ink: this.ink.strokes, activity: activityFor(this.activity, person.pid), now: Date.now() }));
     if (this.meta?.recording) await this.sendRecToken(ws, person);
   }
 
@@ -443,6 +446,31 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  private async onActivity(me: Person, msg: Record<string, unknown>) {
+    const actor = { pid: me.pid, name: me.name, host: me.role === "host", mayAsk: me.role === "host" || this.allow().chat };
+    const r = applyActivity(this.activity, actor, msg, Date.now(), () => randomId(10));
+    if (!r) return;
+    this.activity = r.next;
+    await this.ctx.storage.put("activity", this.activity);
+    this.sendActivity();
+    if (r.notice) this.broadcast({ t: "notice", text: r.notice, act: msg.op === "poll" ? "activities" : undefined }, (p) => p.admitted && p.pid !== me.pid);
+  }
+
+  // Each person gets their own copy: it says which option they picked and which questions they upvoted.
+  private sendActivity() {
+    const now = Date.now();
+    for (const ws of this.ctx.getWebSockets("person")) {
+      const p = (ws.deserializeAttachment() as Attachment | null)?.person;
+      if (p?.admitted) this.send(ws, { t: "activity", activity: activityFor(this.activity, p.pid), now });
+    }
+  }
+
+  // Polls, questions and the timer belong to one meeting; the next call in this room starts empty.
+  private async clearActivity() {
+    this.activity = EMPTY_ACTIVITY;
+    await this.ctx.storage.delete("activity");
+  }
+
   private closeAll(code: number, reason: string) {
     for (const ws of this.ctx.getWebSockets()) {
       try {
@@ -536,6 +564,9 @@ export class Room extends DurableObject<Env> {
       }
       case "ink":
         await this.onInk(me, msg);
+        return;
+      case "act":
+        await this.onActivity(me, msg);
         return;
       case "stats": {
         const now = Date.now();
@@ -719,6 +750,7 @@ export class Room extends DurableObject<Env> {
         await this.ctx.storage.deleteAlarm();
         await this.flush();
         await this.markActive(false);
+        await this.clearActivity();
         await this.finishCall();
         return;
       }
@@ -752,6 +784,7 @@ export class Room extends DurableObject<Env> {
       await this.saveTranscript();
       await this.flush();
       await this.markActive(false);
+      await this.clearActivity();
       await this.finishCall();
     }
   }
