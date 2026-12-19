@@ -59,6 +59,7 @@ interface Meta {
   cohosts?: string[]; // pids made co-hosts; they keep it if they reconnect
   pinned?: string | null; // id of a chat message a host pinned for everyone
   board?: { by: string; name: string; open: boolean } | null; // a host's shared whiteboard; open = everyone may draw
+  localRec?: { pid: string; name: string; startedAt: number } | null; // a host recording the call tab to their own computer
   breakout?: { rooms: { code: string; name: string; pids: string[]; names: string[] }[]; startedAt: number } | null; // open breakout rooms
   parent?: { code: string; title: string }; // set on a breakout room: the main room it belongs to
 }
@@ -397,6 +398,7 @@ export class Room extends DurableObject<Env> {
         spotlight: this.meta?.spotlight ?? null,
         pinned: this.pinnedView(),
         board: this.meta?.board ?? null,
+        localRec: this.meta?.localRec ? { name: this.meta.localRec.name, startedAt: this.meta.localRec.startedAt } : null,
         parent: this.meta?.parent ?? null,
         breakout: this.meta?.breakout ? { rooms: this.meta.breakout.rooms.map((r) => ({ code: r.code, name: r.name, names: p.role === "host" ? r.names : [] })), startedAt: this.meta.breakout.startedAt } : null,
       },
@@ -826,6 +828,21 @@ export class Room extends DurableObject<Env> {
       case "board":
         await this.setBoard(me, !!msg.on);
         return;
+      case "localRec": {
+        // Nothing reaches Rondo: the file stays on the host's computer. The room only tells everyone.
+        const on = !!msg.on;
+        const cur = this.meta!.localRec;
+        if (on && !cur) {
+          this.meta!.localRec = { pid: me.pid, name: me.name, startedAt: Date.now() };
+          this.broadcast({ t: "notice", text: `${me.name} is recording this call (video and sound) to their computer.` });
+        } else if (!on && cur && cur.pid === me.pid) {
+          this.meta!.localRec = null;
+          this.broadcast({ t: "notice", text: `${me.name} stopped recording to their computer.` });
+        } else return;
+        await this.saveMeta();
+        this.broadcastState();
+        return;
+      }
       case "breakout":
         await this.onBreakout(ws, me, msg);
         return;
@@ -978,6 +995,10 @@ export class Room extends DurableObject<Env> {
     const remaining = this.people(ws);
     if (left && !remaining.some((p) => p.pid === left.pid)) {
       if (this.adapters.has(left.pid)) await this.closeAdapters([left.pid]);
+      if (this.meta?.localRec?.pid === left.pid) {
+        this.meta.localRec = null;
+        await this.saveMeta();
+      }
     }
     this.broadcastState(ws);
     if (remaining.filter((p) => p.admitted).length === 0) {

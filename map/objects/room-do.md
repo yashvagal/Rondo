@@ -59,3 +59,7 @@ hibernation. Tags: `person`, `adapter`, `tap`.
   token, others a member token); the client saves it and moves. `say` posts a notice in every room through
   `/breakout-say`; close sends `/breakout-end`, which tells everyone in a room to go back to `meta.parent`.
   While `meta.breakout` is open the main call does not end when it empties.
+- Record to this computer (Dec 19): a host sends `localRec` `{on}`; `meta.localRec` = `{pid, name, startedAt}`,
+  sent as `room.localRec` (REC mark for everyone) with a notice on start and stop. Only the host who started
+  it can stop it, and it clears when that host leaves. The file never reaches Rondo: the host's browser
+  records its own tab plus mic (`src/client/media/tabRecorder.ts`) and saves it as a download.

@@ -14,6 +14,7 @@ import {
   Mic,
   MicOff,
   Minimize,
+  MonitorDown,
   MonitorUp,
   MoreVertical,
   PhoneOff,
@@ -49,6 +50,7 @@ import { AdjustView, Clock, Ctl, DeviceMenu, MeetingInfo, SplitCtl } from "./Cal
 import { MutedNudge, SignalIcon, TalkTime, useMutedNudge, usePushToTalk } from "./CallExtras";
 import { ChatPane, MOD, type PanelKind, PanelShell, SettingsPane } from "./CallPanels";
 import { InkLayer } from "./Ink";
+import { useLocalRecording } from "./LocalRec";
 import { Switch, useObs } from "./Join";
 import { PeoplePane, PersonMenu, useOutside } from "./PeoplePane";
 import { PipView, pipSupported, usePip } from "./Pip";
@@ -260,6 +262,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const notice = useCallback((text: string) => setLocalNotices((n) => [...n.slice(-2), text]), []);
   const [localNotices, setLocalNotices] = useState<string[]>([]);
   const call = useCall({ mediaToken: rs.mediaToken, active, local, send: rs.send, rec: rs.rec, onNotice: notice });
+  const localRec = useLocalRecording({ active, title: rs.room?.title ?? seat.title, local, send: rs.send, notice });
   const remoteAudio = useRemoteAudio(active ? call.partyTracks : null, rs.people, rs.you?.pid);
   const [panel, setPanel] = useState<null | PanelKind>(null);
   const [menu, setMenu] = useState<null | Menu>(null);
@@ -696,7 +699,11 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           <span className="bar-dot" aria-hidden="true" />
           <strong className="bar-title">{title}</strong>
           <SignalIcon quality={call.connection === "connected" ? call.quality : null} />
-          {room?.recording && <span className="rec-dot">REC</span>}
+          {(room?.recording || room?.localRec) && (
+            <span className="rec-dot" title={room?.localRec ? `${room.localRec.name} is recording to their computer` : "Audio is being recorded"}>
+              REC
+            </span>
+          )}
           {room?.locked && <Lock size={16} aria-label="Locked" />}
           {call.connection === "connecting" || call.connection === "disconnected" ? <span className="chip">Reconnecting...</span> : null}
         </div>
@@ -799,6 +806,12 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
               <Circle size={18} fill={room.recording ? "currentColor" : "none"} /> {room.recording ? "Stop recording" : "Record audio"}
               <span className="menu-state">{room.recording ? "On" : ""}</span>
             </button>
+            {localRec.supported && (!room.localRec || localRec.on) && (
+              <button onClick={() => (localRec.toggle(), setMenu(null))} disabled={localRec.busy}>
+                <MonitorDown size={18} /> {localRec.on ? "Stop and save recording" : "Record to this computer"}
+                <span className="menu-state">{localRec.on ? "On" : ""}</span>
+              </button>
+            )}
             <button onClick={() => setMenu("captions")}>
               <Captions size={18} /> Live captions (Minuet) <span className="menu-state">{room.transcript ? "On" : ""}</span>
             </button>

@@ -31,6 +31,7 @@ export interface RoomView {
   allow?: Allow; // what people who aren't hosts may do
   spotlight?: string | null; // a host put this person on everyone's stage
   pinned?: { id: string; name: string; text: string } | null; // a chat message a host pinned
+  localRec?: { name: string; startedAt: number } | null; // a host is recording the call to their own computer
   board?: { by: string; name: string; open: boolean } | null; // the shared whiteboard, and whether everyone may draw
   parent?: { code: string; title: string } | null; // this is a breakout room of that main room
   breakout?: { rooms: { code: string; name: string; names: string[] }[]; startedAt: number } | null; // open breakout rooms (names for hosts only)
