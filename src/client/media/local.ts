@@ -2,7 +2,8 @@
 import { getCamera, getMic, getScreenshare } from "partytracks/client";
 import { BehaviorSubject, type Observable } from "rxjs";
 import { pref, setPref } from "../api";
-import { backgroundBlur } from "./blur";
+import { type BgChoice, isBgChoice, loadCustom } from "./backgrounds";
+import { backgroundEffect, setBackground } from "./blur";
 import { noiseSuppression } from "./noise";
 
 export type Local = ReturnType<typeof createLocal>;
@@ -52,16 +53,21 @@ function createLocal() {
   });
   const screen = getScreenshare({ audio: true, video: { constraints: { frameRate: { ideal: 15, max: 30 } } } });
 
-  const blur$ = new BehaviorSubject<boolean>(pref("blur", false));
+  const saved = pref<unknown>("bg", pref("blur", false) ? "blur" : "none");
+  const bg$ = new BehaviorSubject<BgChoice>(isBgChoice(saved) ? saved : "none");
   const noise$ = new BehaviorSubject<boolean>(pref("noise", true));
 
-  let blurOn = false;
-  blur$.subscribe((on) => {
-    setPref("blur", on);
-    if (on && !blurOn) camera.addTransform(backgroundBlur);
-    if (!on && blurOn) camera.removeTransform(backgroundBlur);
-    blurOn = on;
+  let fxOn = false;
+  bg$.subscribe((next) => {
+    setPref("bg", next);
+    setBackground(next);
+    const on = next !== "none";
+    if (on && !fxOn) camera.addTransform(backgroundEffect);
+    if (!on && fxOn) camera.removeTransform(backgroundEffect);
+    fxOn = on;
   });
+  // A saved picture decodes after start-up; until then the camera shows blurred.
+  if (bg$.value === "custom") loadCustom().then((ok) => ok || bg$.next("blur"));
   let noiseOn = false;
   noise$.subscribe((on) => {
     setPref("noise", on);
@@ -89,7 +95,7 @@ function createLocal() {
     setTimeout(() => subs.forEach((s) => s.unsubscribe()), ms);
   };
 
-  return { mic, camera, screen, blur$, noise$, micWant$, camWant$, muteMic, release, holdForHandover };
+  return { mic, camera, screen, bg$, noise$, micWant$, camWant$, muteMic, release, holdForHandover };
 }
 
 let local: Local | null = null;

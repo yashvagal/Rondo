@@ -8,6 +8,7 @@ import { view$ } from "../media/callPrefs";
 import type { Local } from "../media/local";
 import { useSpeakers } from "../media/speaker";
 import type { ViewMode } from "../room/layout";
+import { useBg } from "./Backgrounds";
 import { MOD } from "./CallPanels";
 import { Switch, useObs } from "./Join";
 
@@ -83,7 +84,7 @@ export function DeviceMenu({ kind, local, onSettings }: { kind: "mic" | "camera"
   const active = useObs(dev.activeDevice$, null as MediaDeviceInfo | null);
   const speakers = useSpeakers();
   const noise = useObs(local.noise$, local.noise$.value);
-  const blur = useObs(local.blur$, local.blur$.value);
+  const bg = useBg(local);
   return (
     <div className="menu device-menu" role="menu" aria-label={kind === "mic" ? "Microphone and speaker" : "Camera"}>
       <DeviceList title={kind === "mic" ? "Microphone" : "Camera"} devices={devices} active={active?.deviceId ?? ""} onPick={(d) => dev.setPreferredDevice(d)} fallback={kind === "mic" ? "Microphone" : "Camera"} />
@@ -106,7 +107,7 @@ export function DeviceMenu({ kind, local, onSettings }: { kind: "mic" | "camera"
         blurSupported() && (
           <div className="menu-toggle">
             <Wand2 size={18} aria-hidden="true" /> <span className="menu-text">Blur background</span>
-            <Switch id="dm-blur" checked={blur} onChange={(v) => local.blur$.next(v)} label="Blur my background" />
+            <Switch id="dm-blur" checked={bg === "blur"} onChange={(v) => local.bg$.next(v ? "blur" : "none")} label="Blur my background" />
           </div>
         )
       )}

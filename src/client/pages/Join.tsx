@@ -6,10 +6,10 @@ import { Brand } from "../components/Brand";
 import { Picker } from "../components/Picker";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { VideoEl } from "../components/Tile";
-import { blurSupported } from "../media/blur";
 import { mirror$ } from "../media/callPrefs";
 import { getLocal } from "../media/local";
 import { useSpeakers } from "../media/speaker";
+import { BackgroundPicker } from "./Backgrounds";
 import { Call } from "./Call";
 
 export function useObs<T>(obs$: Observable<T>, initial: T): T {
@@ -62,19 +62,13 @@ export function SpeakerSelect() {
 
 export function EffectToggles() {
   const local = getLocal();
-  const blur = useObs(local.blur$, local.blur$.value);
   const noise = useObs(local.noise$, local.noise$.value);
   return (
     <div>
-      {blurSupported() && (
-        <div className="toggle-row">
-          <div>
-            <div style={{ fontWeight: 600 }}>Blur my background</div>
-            <div className="small muted">Done on this device</div>
-          </div>
-          <Switch id="t-blur" checked={blur} onChange={(v) => local.blur$.next(v)} label="Blur my background" />
-        </div>
-      )}
+      <div className="toggle-row toggle-col">
+        <div style={{ fontWeight: 600 }}>Background</div>
+        <BackgroundPicker local={local} />
+      </div>
       <div className="toggle-row">
         <div>
           <div style={{ fontWeight: 600 }}>Reduce background noise</div>

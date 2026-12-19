@@ -1,7 +1,14 @@
-// Background blur with MediaPipe's selfie segmenter (Apache 2.0 runtime and model, served from Rondo's
-// own origin). Runs in the browser on a canvas; nothing leaves the device except the blurred video.
+// Background blur and pictures with MediaPipe's selfie segmenter (Apache 2.0 runtime and model, served from
+// Rondo's own origin). Runs in the browser on a canvas; nothing leaves the device except the finished video.
 import { FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
 import { Observable } from "rxjs";
+import { type BgChoice, bgImage, coverRect } from "./backgrounds";
+
+// Read every frame, so switching between blur and pictures doesn't restart the camera.
+let choice: BgChoice = "blur";
+export function setBackground(next: BgChoice) {
+  choice = next;
+}
 
 let segmenterPromise: Promise<ImageSegmenter> | null = null;
 
@@ -25,7 +32,7 @@ export function blurSupported(): boolean {
   return typeof document !== "undefined" && "captureStream" in HTMLCanvasElement.prototype;
 }
 
-export function backgroundBlur(track: MediaStreamTrack): Observable<MediaStreamTrack> {
+export function backgroundEffect(track: MediaStreamTrack): Observable<MediaStreamTrack> {
   return new Observable<MediaStreamTrack>((subscriber) => {
     let stopped = false;
     let raf = 0;
@@ -74,11 +81,17 @@ export function backgroundBlur(track: MediaStreamTrack): Observable<MediaStreamT
             const img = maskCtx.createImageData(mw, mh);
             for (let i = 0; i < data.length; i++) img.data[i * 4 + 3] = Math.round(Math.min(1, data[i] * 1.4) * 255);
             maskCtx.putImageData(img, 0, 0);
-            // blurred background, then the person cut out by the mask on top
+            // blurred camera or a picture behind, then the person cut out by the mask on top
             ctx.globalCompositeOperation = "source-over";
-            ctx.filter = "blur(14px)";
-            ctx.drawImage(video, 0, 0, w, h);
-            ctx.filter = "none";
+            const pic = bgImage(choice);
+            if (pic) {
+              const r = coverRect(pic.width, pic.height, w, h);
+              ctx.drawImage(pic, r.x, r.y, r.w, r.h);
+            } else {
+              ctx.filter = "blur(14px)";
+              ctx.drawImage(video, 0, 0, w, h);
+              ctx.filter = "none";
+            }
             if (person.width !== w || person.height !== h) {
               person.width = w;
               person.height = h;

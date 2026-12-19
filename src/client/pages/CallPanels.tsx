@@ -40,7 +40,6 @@ import { pref, setPref } from "../api";
 import { applyTheme } from "../components/ThemeToggle";
 import { Avatar, VideoEl } from "../components/Tile";
 import { useLevel } from "../components/useAudioLevel";
-import { blurSupported } from "../media/blur";
 import { chatSound$, dataSaver$, knockSound$, mirror$ } from "../media/callPrefs";
 import { playChime } from "../media/chime";
 import type { Local } from "../media/local";
@@ -49,6 +48,7 @@ import type { RoomSocket } from "../room/useRoomSocket";
 import { groupMessages, splitLinks } from "../room/chatText";
 import type { ChatFile, ChatGif, ChatMsg, PersonView } from "../room/types";
 import { MSG_REACTIONS } from "../../shared/chatExtras";
+import { BackgroundPicker } from "./Backgrounds";
 import "./chatx.css";
 import { GifPicker } from "./GifPicker";
 import { DeviceSelect, SpeakerSelect, Switch, useObs } from "./Join";
@@ -635,7 +635,6 @@ function ThemeChoice() {
 }
 
 export function SettingsPane({ local, rs, isHost }: { local: Local; rs: RoomSocket; isHost: boolean }) {
-  const blur = useObs(local.blur$, local.blur$.value);
   const noise = useObs(local.noise$, local.noise$.value);
   const mirror = useObs(mirror$, mirror$.value);
   const saver = useObs(dataSaver$, dataSaver$.value);
@@ -661,11 +660,10 @@ export function SettingsPane({ local, rs, isHost }: { local: Local; rs: RoomSock
       <Section icon={<Video size={16} />} title="Video">
         <CameraPreview local={local} />
         <DeviceSelect kind="camera" always />
-        {blurSupported() && (
-          <Row title="Blur my background" help="Done on this device">
-            <Switch id="s-blur" checked={blur} onChange={(v) => local.blur$.next(v)} label="Blur my background" />
-          </Row>
-        )}
+        <div className="settings-bg">
+          <div className="settings-bg-title">Background</div>
+          <BackgroundPicker local={local} />
+        </div>
         <Row title="Mirror my video" help="Only your view. Others see you normally.">
           <Switch id="s-mirror" checked={mirror} onChange={(v) => mirror$.next(v)} label="Mirror my video" />
         </Row>
