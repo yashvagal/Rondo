@@ -16,6 +16,12 @@ Schema: `migrations/0001_init.sql`. Database id `6aebe3cb-2324-4f7c-b7c7-070dd2c
 | `chat_files` | 0004_chat_files.sql:4 | files shared in call chat: room, name, server-picked type, bytes, uploader display name, expiry (30 days) | upload route `handleFileUpload` (`src/worker/index.ts:475`), after the token and the Room DO `/allowed` check | signed download `/api/files/<room>/<id>`, host list `/api/host/files`, retention cron `expireFiles` |
 | `recording_tracks` | 0001_init.sql:48 | one row per person per recording: parts and bytes | upload route `src/worker/index.ts:555` | downloads |
 
+Room list cleanup (Dec 19, `src/worker/cleanup.ts`, `roomCleanup` and `autoCleanup` in `src/worker/index.ts`):
+once a day the cron sets `rooms.archived = 1` on an admin's rooms that weren't used for 3 days and have nothing
+tied to them (not the personal room, no live call, no kept recordings or chat files, no upcoming Calla booking,
+no event in a connected calendar in the next 120 days pointing at it). If any calendar can't be read, nothing is
+removed. `GET /api/host/rooms/cleanup` previews; `POST` runs it now. Archived rooms' links stop working.
+
 `rooms.created_by` is the owner email; it decides who sees a room and its recordings (admins see rooms of
 every admin address). Calla rooms belong to the booking's organizer when Calla sent the booking.
 

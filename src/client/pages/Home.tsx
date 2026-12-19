@@ -950,6 +950,32 @@ export function Home() {
         </section>
 
         <div className="h-side">
+          <section className="h-card" aria-labelledby="h-usage">
+            <div className="h-card-head">
+              <h2 id="h-usage">Free video this month</h2>
+              {usageState && <span className={`h-state h-state-${usageState.tone}`}>{usageState.word}</span>}
+            </div>
+            {usage ? (
+              <>
+                <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={1000} aria-valuenow={usage.usedGb} aria-label="Video used this month in GB">
+                  <span style={{ width: `${Math.max(pct, 1)}%` }} />
+                </div>
+                <div className="meter-marks">
+                  <span>
+                    {usage.usedGb} GB used{usage.exact ? "" : " (estimate)"}
+                  </span>
+                  <span>1,000 GB free</span>
+                </div>
+                {usage.state === "ok" && <p className="small muted h-note">New calls stop at {usage.thresholds.stopNew} GB and calls end at {usage.thresholds.halt} GB, so Rondo never runs past the free amount.</p>}
+                {usage.state === "warn" && <div className="banner banner-warn">Past {usage.thresholds.warn} GB this month. New calls stop at {usage.thresholds.stopNew} GB.</div>}
+                {usage.state === "stop_new" && <div className="banner banner-stop">New calls are paused until next month to stay free. Calls in progress can finish.</div>}
+                {usage.state === "halt" && <div className="banner banner-stop">Calls are paused until next month to stay inside the free amount.</div>}
+              </>
+            ) : (
+              <p className="small muted">Loading...</p>
+            )}
+          </section>
+
           <section className="h-card" id="rooms" aria-labelledby="h-rooms">
             <div className="h-card-head">
               <h2 id="h-rooms">Rooms</h2>
@@ -994,32 +1020,6 @@ export function Home() {
               <button className="link-btn h-more" onClick={() => setAllRooms((v) => !v)}>
                 {allRooms ? "Show fewer" : `Show all ${otherRooms.length}`}
               </button>
-            )}
-          </section>
-
-          <section className="h-card" aria-labelledby="h-usage">
-            <div className="h-card-head">
-              <h2 id="h-usage">Free video this month</h2>
-              {usageState && <span className={`h-state h-state-${usageState.tone}`}>{usageState.word}</span>}
-            </div>
-            {usage ? (
-              <>
-                <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={1000} aria-valuenow={usage.usedGb} aria-label="Video used this month in GB">
-                  <span style={{ width: `${Math.max(pct, 1)}%` }} />
-                </div>
-                <div className="meter-marks">
-                  <span>
-                    {usage.usedGb} GB used{usage.exact ? "" : " (estimate)"}
-                  </span>
-                  <span>1,000 GB free</span>
-                </div>
-                {usage.state === "ok" && <p className="small muted h-note">New calls stop at {usage.thresholds.stopNew} GB and calls end at {usage.thresholds.halt} GB, so Rondo never runs past the free amount.</p>}
-                {usage.state === "warn" && <div className="banner banner-warn">Past {usage.thresholds.warn} GB this month. New calls stop at {usage.thresholds.stopNew} GB.</div>}
-                {usage.state === "stop_new" && <div className="banner banner-stop">New calls are paused until next month to stay free. Calls in progress can finish.</div>}
-                {usage.state === "halt" && <div className="banner banner-stop">Calls are paused until next month to stay inside the free amount.</div>}
-              </>
-            ) : (
-              <p className="small muted">Loading...</p>
             )}
           </section>
 

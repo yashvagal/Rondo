@@ -6,6 +6,7 @@ import { hostEmail } from "./access";
 import { cairnOrgFor, checkCairnKey, cleanCairnKey, cleanCairnOrg, loadCairnKey, saveCairnKey } from "./cairn";
 import { type CalEvent, calendarRoomCode, cleanFeedUrl, joinLabel, openUrl, sealUrl } from "./calendar";
 import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
+import { type RoomForCleanup, keepReason, tiedCodes } from "./cleanup";
 import { type Env, num } from "./env";
 import { type FileRow, checkUpload, deleteFile, expireFiles, fileLinkOk, saveFile, serveFile, signFileLink, storageCap, storageUsed } from "./files";
 import { cleanGiphyKey, forgetGiphyKey, loadGiphyKey, saveGiphyKey } from "./gifs";
@@ -242,6 +243,14 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   if (parts[2] === "calendar") return handleCalendar(request, env, parts, email, owners);
   if (parts[2] === "google") return handleGoogle(request, env, url, parts, email, owners, admin);
+
+  if (parts[2] === "rooms" && parts[3] === "cleanup" && parts.length === 4) {
+    // GET shows what would come off the list and why the rest stays; POST removes them (worked out again here).
+    if (method !== "GET" && method !== "POST") return err(405, "method_not_allowed");
+    const r = await roomCleanup(env, owners, admin, method === "POST");
+    if (!r) return err(409, "calendar_unreadable", "A connected calendar couldn't be read just now, so nothing was removed. Try again in a minute.");
+    return json(r);
+  }
 
   if (parts[2] === "rooms" && parts.length === 3) {
     if (method === "GET") {
@@ -494,6 +503,50 @@ async function handleSwap(request: Request, env: Env, owners: string[]): Promise
   }
   if (body) return err(404, "no_calendar", "That calendar isn't connected with edit access.");
   return json({ accounts, events });
+}
+
+// Rooms that are no longer used and have nothing tied to them come off the list (cleanup.ts).
+async function roomCleanup(env: Env, owners: string[], admin: boolean, apply: boolean) {
+  const now = Date.now();
+  const marks = owners.map(() => "?").join(", ");
+  const rows = await env.DB.prepare(
+    `SELECT code, title, kind, created_at, last_used_at, active FROM rooms WHERE archived = 0 AND parent IS NULL AND (created_by IN (${marks})${admin ? " OR created_by = 'calla'" : ""})`,
+  )
+    .bind(...owners)
+    .all<RoomForCleanup>();
+  const feeds = await env.DB.prepare(`SELECT owner_email FROM calendar_feeds WHERE owner_email IN (${marks})`)
+    .bind(...owners)
+    .all<{ owner_email: string }>();
+  const clients = clientCache(env);
+  const calendars = [];
+  for (const f of feeds.results) {
+    const link = await linkFor(env, f.owner_email);
+    calendars.push({ owner: f.owner_email, link, client: link ? await clients(link.org) : null });
+  }
+  const tied = await tiedCodes(env, owners, calendars, now);
+  if (!tied) return null;
+  const remove: { code: string; title: string; lastUsed: number }[] = [];
+  const kept: Record<string, number> = {};
+  for (const room of rows.results) {
+    const why = keepReason(room, tied, now);
+    if (why) kept[why] = (kept[why] ?? 0) + 1;
+    else remove.push({ code: room.code, title: room.title, lastUsed: room.last_used_at ?? room.created_at });
+  }
+  if (apply && remove.length) {
+    await env.DB.batch(remove.map((x) => env.DB.prepare("UPDATE rooms SET archived = 1 WHERE code = ? AND archived = 0").bind(x.code)));
+  }
+  return { removed: apply ? remove.length : 0, remove, kept };
+}
+
+// Cron, once a day: the same cleanup for admins.
+async function autoCleanup(env: Env): Promise<void> {
+  const last = await env.DB.prepare("SELECT updated_at FROM settings WHERE key = 'room_cleanup'").first<{ updated_at: number }>();
+  if (last && Date.now() - last.updated_at < 86400_000) return;
+  const hosts = parseHosts(env.HOST_EMAILS);
+  const r = await roomCleanup(env, hosts.emails, true, true);
+  await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('room_cleanup', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .bind(r ? `removed ${r.removed}` : "skipped: calendar unreadable", Date.now())
+    .run();
 }
 
 // Turn the automatic swap on or off for one of this host's calendars (admins only, like the cron job).
@@ -941,5 +994,6 @@ export default {
     );
     // Separate, so a failure above never stops it (and the other way round).
     ctx.waitUntil(autoSwap(env).catch((e) => console.error("auto swap failed", e instanceof Error ? e.message : String(e))));
+    ctx.waitUntil(autoCleanup(env).catch((e) => console.error("room cleanup failed", e instanceof Error ? e.message : String(e))));
   },
 } satisfies ExportedHandler<Env>;
