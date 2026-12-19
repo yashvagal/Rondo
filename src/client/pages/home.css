@@ -149,3 +149,18 @@
 .swap-done { color: var(--success); flex: none; }
 .swap-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .h-sync > span:not(.h-sync-dot) { flex: 1 1 180px; min-width: 0; }
+/* Transcript search (TranscriptSearch.tsx) */
+.ts { display: grid; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.ts-box { position: relative; display: block; }
+.ts-box svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.ts-box .input { padding-left: 38px; min-height: 42px; border-radius: 999px; background: var(--surface-2); border-color: var(--border); }
+.ts-results { display: grid; gap: 10px; }
+.ts-results:empty { display: none; }
+.ts-meeting { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.ts-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ts-head .h-item-title { flex: 1 1 200px; min-width: 0; }
+.ts-head .btn { margin-left: auto; }
+.ts-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.ts-hits li { overflow-wrap: anywhere; }
+.ts-at { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.ts-hits mark { background: color-mix(in srgb, var(--accent) 40%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }

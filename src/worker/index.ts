@@ -1,6 +1,7 @@
 // Rondo Worker: host API (behind Cloudflare Access), guest join, the room sockets, the media proxy,
 // recording uploads, and the cron that enforces the usage cap and recording retention.
 
+import { queryWords, searchTranscript } from "../shared/transcriptSearch";
 import { hostEmail } from "./access";
 import { type CalEvent, calendarRoomCode, cleanFeedUrl, joinLabel, openUrl, sealUrl } from "./calendar";
 import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
@@ -678,6 +679,23 @@ async function handleRecordings(request: Request, env: Env, parts: string[], own
       .bind(Date.now(), ...owners)
       .all();
     return json({ recordings: recs.results, tracks: tracks.results });
+  }
+  if (parts[3] === "search" && parts.length === 4 && method === "GET") {
+    const q = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 80);
+    if (!queryWords(q).length) return json({ results: [] });
+    const rows = await env.DB.prepare(
+      `SELECT id, title, started_at, transcript_key FROM recordings WHERE expires_at > ? AND transcript_key IS NOT NULL AND ${mine} ORDER BY started_at DESC LIMIT 60`,
+    )
+      .bind(Date.now(), ...owners)
+      .all<{ id: string; title: string; started_at: number; transcript_key: string }>();
+    const results = [];
+    for (const r of rows.results) {
+      const obj = await env.REC.get(r.transcript_key);
+      if (!obj) continue;
+      const found = searchTranscript(await obj.text(), q);
+      if (found.total) results.push({ id: r.id, title: r.title, started_at: r.started_at, ...found });
+    }
+    return json({ results });
   }
   const id = parts[3];
   if (!id || !/^[a-z0-9-]{6,40}$/.test(id)) return err(404, "not_found");

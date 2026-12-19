@@ -5,6 +5,7 @@ import { Brand, Rings } from "../components/Brand";
 import { ThemeToggle } from "../components/ThemeToggle";
 import "./home.css";
 import { SwapMeet } from "./SwapMeet";
+import { TranscriptSearch } from "./TranscriptSearch";
 import { PERSONAL_TITLE, type WeekItem, addToCalendarUrl, firstName, greeting, groupByDay, nextUp, parseJoinCode, startsIn, todayLine, usageWord } from "./homeLogic";
 
 interface RoomRow {
@@ -962,6 +963,7 @@ export function Home() {
           {recs === null && <p className="small muted">Loading...</p>}
           {tab === "recordings" && recs && recordings.length === 0 && <p className="small muted h-quiet">Nothing recorded yet. Press Record in a call; everyone's audio is saved as its own file.</p>}
           {tab === "transcripts" && recs && transcripts.length === 0 && <p className="small muted h-quiet">No transcripts yet. Turn on captions while recording and the transcript is saved with the recording.</p>}
+          {tab === "transcripts" && transcripts.length > 0 && <TranscriptSearch when={when} />}
           {tab === "files" && files.length === 0 && <p className="small muted h-quiet">No files shared in chat in the last 30 days.</p>}
           {(tab === "recordings" ? recordings : tab === "transcripts" ? transcripts : []).map((r) => {
             const tracks = recs?.tracks.filter((t) => t.rec_id === r.id) ?? [];
