@@ -24,7 +24,7 @@ export function useObs<T>(obs$: Observable<T>, initial: T): T {
 export function Switch({ id, checked, onChange, label }: { id: string; checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <label className="switch" htmlFor={id}>
-      <input id={id} type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
+      <input id={id} type="checkbox" role="switch" checked={checked} aria-checked={checked} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
       <span />
     </label>
   );
@@ -97,10 +97,10 @@ function Preview() {
           </div>
         )}
         <div className="preview-bar">
-          <button className={`ctl ${micOn ? "" : "off"}`} onClick={() => local.mic.toggleBroadcasting()} aria-pressed={micOn} aria-label={micOn ? "Turn microphone off" : "Turn microphone on"}>
+          <button type="button" className={`ctl ${micOn ? "" : "off"}`} onClick={() => local.mic.toggleBroadcasting()} aria-pressed={micOn} aria-label={micOn ? "Turn microphone off" : "Turn microphone on"}>
             {micOn ? <Mic className="icon" /> : <MicOff className="icon" />}
           </button>
-          <button
+          <button type="button"
             className={`ctl ${camOn ? "" : "off"}`}
             onClick={() => local.camera.toggleBroadcasting()}
             aria-pressed={camOn}
@@ -147,11 +147,10 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
     document.title = title ? `${title} · Rondo` : "Rondo";
   }, [title]);
 
-  // Which company background this room may use (hosts only; guests get none).
+  // Which company background this room may use: the same one for hosts and guests.
   useEffect(() => {
-    if (!asHost) return roomBrand$.next(null);
     let live = true;
-    api<{ brand: RoomBrand }>(`/api/host/rooms/${code}/brand`)
+    api<{ brand: RoomBrand }>(asHost ? `/api/host/rooms/${code}/brand` : `/api/guest/rooms/${code}`)
       .then((r) => live && roomBrand$.next(r.brand === "nightingale" ? "nightingale" : "studiko"))
       .catch(() => live && roomBrand$.next(null));
     return () => {
@@ -169,13 +168,13 @@ export function Join({ code, asHost }: { code: string; asHost: boolean }) {
 
   if (missing) {
     return (
-      <div className="center-note">
+      <main className="center-note">
         <div>
           <Brand />
           <h1>{missing}</h1>
           <p className="muted">Check the link with whoever sent it.</p>
         </div>
-      </div>
+      </main>
     );
   }
 

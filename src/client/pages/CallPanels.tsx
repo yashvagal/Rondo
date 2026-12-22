@@ -92,7 +92,7 @@ export function PanelShell({
       <div className="panel-head">
         <div className="panel-tabs" role="tablist" aria-label="Side panel">
           {tabs.map((t) => (
-            <button
+            <button type="button"
               key={t.id}
               role="tab"
               id={`tab-${t.id}`}
@@ -114,7 +114,7 @@ export function PanelShell({
             </button>
           ))}
         </div>
-        <button className="icon-btn" onClick={onClose} aria-label="Close side panel" title="Close (Esc)">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close side panel" title="Close (Esc)">
           <X className="icon" />
         </button>
       </div>
@@ -167,6 +167,7 @@ function Attachment({ file }: { file: ChatFile }) {
   if (INLINE_VIDEO.test(file.mime)) {
     return (
       <div className="att att-media">
+        {/* biome-ignore lint/a11y/useMediaCaption: a file someone shared in chat; there is no caption track to attach */}
         <video src={file.url} controls preload="metadata" aria-label={file.name} />
       </div>
     );
@@ -181,6 +182,7 @@ function Attachment({ file }: { file: ChatFile }) {
           {file.name}
         </div>
         <div className="small muted">{size(file.bytes)}</div>
+        {/* biome-ignore lint/a11y/useMediaCaption: a file someone shared in chat; there is no caption track to attach */}
         {INLINE_AUDIO.test(file.mime) && <audio src={file.url} controls preload="none" aria-label={file.name} />}
       </div>
       <a className="icon-btn" href={file.url} download={file.name} aria-label={`Download ${file.name}`} title="Download">
@@ -202,6 +204,7 @@ function GifMessage({ gif }: { gif: ChatGif }) {
 function linkify(text: string): ReactNode[] {
   return splitLinks(text).map((p, i) =>
     p.url ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one message never reorder
       <a key={i} href={p.url} target="_blank" rel="noopener noreferrer nofollow">
         {p.text}
       </a>
@@ -250,11 +253,13 @@ export function ChatPane({
 
   const toBottom = (smooth = false) => list.current?.scrollTo({ top: list.current.scrollHeight, behavior: smooth ? "smooth" : "auto" });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once on open: jump to the newest message and focus the box
   useLayoutEffect(() => {
     toBottom();
     box.current?.focus({ preventScroll: true });
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs only when a message arrives; it reads this render's values, which are current at that moment
   useEffect(() => {
     rs.markRead();
     const added = rs.chat.slice(seen.current);
@@ -264,7 +269,7 @@ export function ChatPane({
       toBottom(true);
       setMissed(0);
     } else setMissed((n) => n + added.length);
-  }, [rs.chat.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rs.chat.length]);
 
   const onScroll = () => {
     const el = list.current;
@@ -349,11 +354,11 @@ export function ChatPane({
       {rs.room?.pinned && (
         <div className="pinned">
           <Pin size={14} aria-hidden="true" />
-          <button className="pinned-text" onClick={() => document.getElementById(`msg-${rs.room?.pinned?.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>
+          <button type="button" className="pinned-text" onClick={() => document.getElementById(`msg-${rs.room?.pinned?.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>
             <b>{rs.room.pinned.name}</b> {rs.room.pinned.text}
           </button>
           {isHost && (
-            <button className="icon-btn" onClick={() => rs.send({ t: "pin", id: null })} aria-label="Unpin this message" title="Unpin">
+            <button type="button" className="icon-btn" onClick={() => rs.send({ t: "pin", id: null })} aria-label="Unpin this message" title="Unpin">
               <PinOff size={15} />
             </button>
           )}
@@ -382,17 +387,21 @@ export function ChatPane({
                   {g.msgs.map((m) => (
                     <Fragment key={m.id}>
                       {m.to && <span className="private-tag">{mine ? `Private to ${m.toName ?? "them"}` : "Private to you"}</span>}
+                      {/* biome-ignore lint/a11y/useKeyWithClickEvents: tap to show a message's tools on touch screens; keyboard users reach the same tools by tabbing into the message */}
                       <div className={`msg-line ${tapped === m.id ? "active" : ""}`} id={`msg-${m.id}`} onClick={(e) => !(e.target as HTMLElement).closest("a,button") && setTapped((v) => (v === m.id ? null : m.id))}>
                         {m.reply && (
-                          <button className="msg-quote" onClick={() => document.getElementById(`msg-${m.reply?.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>
-                            <b>{m.reply.name}</b> {m.reply.text}
+                          <button type="button" className="msg-quote" onClick={() => document.getElementById(`msg-${m.reply?.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>
+                            <Reply size={13} aria-hidden="true" />
+                            <span>
+                              <b>{m.reply.name}</b> {m.reply.text}
+                            </span>
                           </button>
                         )}
                         {m.file ? <Attachment file={m.file} /> : m.gif ? <GifMessage gif={m.gif} /> : <div className={`bubble ${m.to ? "private" : ""}`}>{linkify(m.text)}</div>}
                         {m.reacts && Object.keys(m.reacts).length > 0 && (
                           <div className="msg-reacts">
                             {Object.entries(m.reacts).map(([e, who]) => (
-                              <button key={e} className={`msg-react ${who.includes(selfPid) ? "mine" : ""}`} onClick={() => rs.send({ t: "chatReact", id: m.id, emoji: e })} disabled={!canReact} aria-label={`${e} ${who.length}${who.includes(selfPid) ? ", including you" : ""}`}>
+                              <button type="button" key={e} className={`msg-react ${who.includes(selfPid) ? "mine" : ""}`} onClick={() => rs.send({ t: "chatReact", id: m.id, emoji: e })} disabled={!canReact} aria-label={`${e} ${who.length}${who.includes(selfPid) ? ", including you" : ""}`}>
                                 {e} <span>{who.length}</span>
                               </button>
                             ))}
@@ -400,17 +409,17 @@ export function ChatPane({
                         )}
                         <div className="msg-tools">
                           {canChat && (
-                            <button className="icon-btn" onClick={() => (setReplyTo(m), box.current?.focus())} aria-label="Reply" title="Reply">
+                            <button type="button" className="icon-btn" onClick={() => (setReplyTo(m), box.current?.focus())} aria-label="Reply" title="Reply">
                               <Reply size={15} />
                             </button>
                           )}
                           {canReact && (
-                            <button className="icon-btn" onClick={() => setReactFor((v) => (v === m.id ? null : m.id))} aria-label="React" title="React" aria-expanded={reactFor === m.id}>
+                            <button type="button" className="icon-btn" onClick={() => setReactFor((v) => (v === m.id ? null : m.id))} aria-label="React" title="React" aria-expanded={reactFor === m.id}>
                               <SmilePlus size={15} />
                             </button>
                           )}
                           {isHost && !m.to && (
-                            <button className="icon-btn" onClick={() => rs.send({ t: "pin", id: rs.room?.pinned?.id === m.id ? null : m.id })} aria-label={rs.room?.pinned?.id === m.id ? "Unpin" : "Pin for everyone"} title={rs.room?.pinned?.id === m.id ? "Unpin" : "Pin for everyone"}>
+                            <button type="button" className="icon-btn" onClick={() => rs.send({ t: "pin", id: rs.room?.pinned?.id === m.id ? null : m.id })} aria-label={rs.room?.pinned?.id === m.id ? "Unpin" : "Pin for everyone"} title={rs.room?.pinned?.id === m.id ? "Unpin" : "Pin for everyone"}>
                               {rs.room?.pinned?.id === m.id ? <PinOff size={15} /> : <Pin size={15} />}
                             </button>
                           )}
@@ -418,7 +427,7 @@ export function ChatPane({
                         {reactFor === m.id && (
                           <div className="msg-react-pick" role="group" aria-label="Pick a reaction">
                             {MSG_REACTIONS.map((e) => (
-                              <button key={e} onClick={() => (rs.send({ t: "chatReact", id: m.id, emoji: e }), setReactFor(null))} aria-label={`React ${e}`}>
+                              <button type="button" key={e} onClick={() => (rs.send({ t: "chatReact", id: m.id, emoji: e }), setReactFor(null))} aria-label={`React ${e}`}>
                                 {e}
                               </button>
                             ))}
@@ -434,7 +443,7 @@ export function ChatPane({
         )}
       </div>
       {missed > 0 && (
-        <button className="btn btn-sm jump" onClick={() => (toBottom(true), setMissed(0))}>
+        <button type="button" className="btn btn-sm jump" onClick={() => (toBottom(true), setMissed(0))}>
           <ArrowDown size={16} /> {missed === 1 ? "1 new message" : `${missed} new messages`}
         </button>
       )}
@@ -451,7 +460,7 @@ export function ChatPane({
         {fileError && (
           <div className="upload upload-error" role="alert">
             <span className="grow">{fileError}</span>
-            <button className="icon-btn" onClick={() => setFileError("")} aria-label="Dismiss">
+            <button type="button" className="icon-btn" onClick={() => setFileError("")} aria-label="Dismiss">
               <X className="icon" />
             </button>
           </div>
@@ -473,7 +482,7 @@ export function ChatPane({
             <span className="grow">
               Replying to <b>{replyTo.name}</b>: {replyTo.file ? replyTo.file.name : replyTo.gif ? "GIF" : replyTo.text.slice(0, 60)}
             </span>
-            <button className="icon-btn" onClick={() => setReplyTo(null)} aria-label="Cancel the reply" title="Cancel reply">
+            <button type="button" className="icon-btn" onClick={() => setReplyTo(null)} aria-label="Cancel the reply" title="Cancel reply">
               <X className="icon" />
             </button>
           </div>
@@ -483,7 +492,7 @@ export function ChatPane({
             <span className="grow">
               Private message to <b>{to.name}</b>
             </span>
-            <button className="icon-btn" onClick={() => onTo(null)} aria-label="Message everyone instead" title="Message everyone">
+            <button type="button" className="icon-btn" onClick={() => onTo(null)} aria-label="Message everyone instead" title="Message everyone">
               <X className="icon" />
             </button>
           </div>
@@ -586,6 +595,7 @@ function MicMeter({ local }: { local: Local }) {
     <div className="set-meter">
       <div className="level" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}>
         {Array.from({ length: 14 }, (_, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed row of meter bars
           <i key={i} className={i < lit ? "on" : ""} />
         ))}
       </div>
@@ -605,7 +615,7 @@ function CameraPreview({ local }: { local: Local }) {
       ) : (
         <div className="cam-off">
           <VideoOff size={22} aria-hidden="true" />
-          <button className="btn btn-sm" onClick={() => local.camera.startBroadcasting()}>
+          <button type="button" className="btn btn-sm" onClick={() => local.camera.startBroadcasting()}>
             Turn camera on
           </button>
         </div>
@@ -626,7 +636,7 @@ function ThemeChoice() {
   return (
     <div className="seg" role="group" aria-label="Theme">
       {(["system", "light", "dark"] as Theme[]).map((t) => (
-        <button key={t} aria-pressed={theme === t} onClick={() => pick(t)}>
+        <button type="button" key={t} aria-pressed={theme === t} onClick={() => pick(t)}>
           {t === "system" ? "Device" : t === "light" ? "Light" : "Dark"}
         </button>
       ))}
@@ -648,7 +658,7 @@ export function SettingsPane({ local, rs, isHost }: { local: Local; rs: RoomSock
         <MicMeter local={local} />
         <SpeakerSelect />
         <Row title="Test your speaker" help={speakerSupported() ? undefined : "Plays through your device's sound output"}>
-          <button className="btn btn-sm" onClick={() => playChime("test")}>
+          <button type="button" className="btn btn-sm" onClick={() => playChime("test")}>
             <Play size={14} /> Play sound
           </button>
         </Row>
@@ -681,7 +691,7 @@ export function SettingsPane({ local, rs, isHost }: { local: Local; rs: RoomSock
             <Switch id="s-lock" checked={room.locked} onChange={(v) => rs.send({ t: "lock", on: v })} label="Lock the meeting" />
           </Row>
           <Row title="Mute everyone else" help="They can unmute themselves">
-            <button className="btn btn-sm" onClick={() => rs.send({ t: "muteAll" })} disabled={!rs.people.some((p) => p.mic && p.pid !== rs.you?.pid)}>
+            <button type="button" className="btn btn-sm" onClick={() => rs.send({ t: "muteAll" })} disabled={!rs.people.some((p) => p.mic && p.pid !== rs.you?.pid)}>
               <MicOff size={14} /> Mute all
             </button>
           </Row>

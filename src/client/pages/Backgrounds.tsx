@@ -78,7 +78,10 @@ export function BackgroundPicker({ local }: { local: Local }) {
         {PICTURES.filter((p) => p.group === "place").map((p) => tile(p.id, p.name, pictureThumb(p.id)))}
         {thumbs.map((p) => tile(p.id, p.name, p.src))}
       </div>
-      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => (onFile(e.target.files?.[0]), (e.target.value = ""))} />
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => {
+          onFile(e.target.files?.[0]);
+          e.target.value = "";
+        }} />
       {note && <p className="small bgp-help">{note}</p>}
     </div>
   );

@@ -1,6 +1,8 @@
 import { BehaviorSubject } from "rxjs";
+import nightingaleSvg from "./brand/nightingale.svg";
+import studikoSvg from "./brand/studiko.svg";
 
-// Virtual backgrounds. Company backgrounds (Nightingale, Studiko) are SVG files in public/backgrounds; photos
+// Virtual backgrounds. Company backgrounds (Nightingale, Studiko) are SVG files in media/brand, bundled into /assets/; photos
 // of places load straight from Unsplash's image CDN (Unsplash License, and hotlinking is what Unsplash asks
 // for; see THIRD_PARTY_NOTICES.md): the picker's small previews and the chosen photo come from there, so the
 // browser showing the picker contacts Unsplash and nothing goes through Rondo; the presets are drawn in code; a person's own picture is shrunk in the browser and kept only in that browser's
@@ -93,7 +95,10 @@ export const PRESETS: Preset[] = [
     draw(ctx, w, h) {
       wash(ctx, w, h, [[0, "#131a33"], [1, "#2a1f3d"]], false);
       let seed = 7;
-      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const rnd = () => {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647;
+      };
       for (let i = 0; i < 140; i++) {
         ctx.fillStyle = `rgba(255,255,240,${0.2 + rnd() * 0.6})`;
         ctx.beginPath();
@@ -142,22 +147,25 @@ export const PICTURES: Picture[] = [
   { id: "library", name: "Library", group: "place", unsplash: "1507842217343-583bb7270b66" },
 ];
 
+// Company pictures are bundled so they're served from /assets/, which guests can load too.
+const BRAND_SVG: Record<string, string> = { nightingale: nightingaleSvg, studiko: studikoSvg };
+
 const unsplash = (photo: string, w: number, h: number) => `https://images.unsplash.com/photo-${photo}?w=${w}&h=${h}&fit=crop&q=78&fm=jpg`;
 
 export function pictureUrl(id: string): string {
   const p = PICTURES.find((x) => x.id === id);
   if (!p) return "";
-  return p.unsplash ? unsplash(p.unsplash, 1280, 720) : `/backgrounds/${p.id}.svg`;
+  return p.unsplash ? unsplash(p.unsplash, 1280, 720) : (BRAND_SVG[p.id] ?? "");
 }
 
 export function pictureThumb(id: string): string {
   const p = PICTURES.find((x) => x.id === id);
   if (!p) return "";
-  return p.unsplash ? unsplash(p.unsplash, 192, 108) : `/backgrounds/${p.id}.svg`;
+  return p.unsplash ? unsplash(p.unsplash, 192, 108) : (BRAND_SVG[p.id] ?? "");
 }
 
 // The company this room belongs to, which decides the one company background on offer: undefined until
-// known, null for guests (no company background), else the brand. Set by the join screen.
+// known, null if none, else the brand. Set by the join screen for hosts and guests alike.
 export type Brand = "nightingale" | "studiko";
 export const BRANDS: string[] = ["nightingale", "studiko"];
 export const roomBrand$ = new BehaviorSubject<Brand | null | undefined>(undefined);
