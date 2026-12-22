@@ -110,7 +110,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (method === "GET" && parts.length === 4) {
       // A host who is already signed in (Access cookie) is sent straight to the host page; guests never see a
       // host sign-in link.
-      return json({ code: room.code, title: room.title, cap: await currentCap(env), host: await canHostHere(request, env, code) });
+      // `brand` decides the one company background the join screen offers (Nightingale or Studiko).
+      return json({ code: room.code, title: room.title, cap: await currentCap(env), host: await canHostHere(request, env, code), brand: cairnOrgFor(room.created_by) });
     }
     if (method === "POST" && parts[4] === "knock") {
       const cap = await currentCap(env);
@@ -249,7 +250,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (method !== "GET" && method !== "POST") return err(405, "method_not_allowed");
     const r = await roomCleanup(env, owners, admin, method === "POST");
     if (!r) return err(409, "calendar_unreadable", "A connected calendar couldn't be read just now, so nothing was removed. Try again in a minute.");
-    return json(r);
+    const last = await env.DB.prepare("SELECT value, updated_at FROM settings WHERE key = 'room_cleanup'").first<{ value: string; updated_at: number }>();
+    return json({ ...r, lastDailyRun: last ? { result: last.value, at: last.updated_at } : null });
   }
 
   if (parts[2] === "rooms" && parts.length === 3) {
@@ -544,9 +546,12 @@ async function autoCleanup(env: Env): Promise<void> {
   if (last && Date.now() - last.updated_at < 86400_000) return;
   const hosts = parseHosts(env.HOST_EMAILS);
   const r = await roomCleanup(env, hosts.emails, true, true);
+  const result = r ? `removed ${r.removed}, kept ${Object.values(r.kept).reduce((a, b) => a + b, 0)}` : "skipped: calendar unreadable";
   await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('room_cleanup', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
-    .bind(r ? `removed ${r.removed}` : "skipped: calendar unreadable", Date.now())
+    .bind(result, Date.now())
     .run();
+  // One line per daily run, so the Worker logs show the job ran even when it removed nothing.
+  console.log("room cleanup ran:", result);
 }
 
 // Turn the automatic swap on or off for one of this host's calendars (admins only, like the cron job).

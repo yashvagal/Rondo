@@ -14,7 +14,8 @@ export interface Packet {
   payload?: Uint8Array;
 }
 
-function readVarint(buf: Uint8Array, pos: number): [number, number] {
+function readVarint(buf: Uint8Array, start: number): [number, number] {
+  let pos = start;
   let result = 0;
   let shift = 0;
   while (pos < buf.length) {

@@ -18,7 +18,7 @@ export function splitIntoRooms(pids: string[], count: number, rand: () => number
     [order[i], order[j]] = [order[j], order[i]];
   }
   const out: Record<string, number> = {};
-  order.forEach((pid, i) => (out[pid] = i % count));
+  for (const [i, pid] of order.entries()) out[pid] = i % count;
   return out;
 }
 

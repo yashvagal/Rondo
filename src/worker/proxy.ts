@@ -79,6 +79,24 @@ export async function mediaProxy(request: Request, env: Env): Promise<Response> 
   const expected = await hmac(env.TOKEN_SECRET, `rt-session:${sessionId}:${tok.p}`);
   if (!cookie || cookie !== expected) return json(401, { error: "session_not_yours" });
 
-  const res = await fetch(`${REALTIME}/apps/${env.REALTIME_APP_ID}/sessions/${sessionId}${m[2] ?? ""}${url.search}`, init);
+  const endpoint = m[2] ?? "/session";
+  const res = await realtimeFetch(`${REALTIME}/apps/${env.REALTIME_APP_ID}/sessions/${sessionId}${m[2] ?? ""}${url.search}`, init, endpoint);
+  if (!res) return json(502, { error: "realtime_unreachable" });
+  if (res.status >= 500) console.warn("realtime upstream error", res.status, endpoint);
   return new Response(res.body, { status: res.status, headers: { "Content-Type": res.headers.get("Content-Type") || "application/json", "Cache-Control": "no-store" } });
+}
+
+// One retry when the request to Cloudflare Realtime fails outright (no response at all), so a brief network
+// blip doesn't cost someone their camera or mic. A real answer, even an error, is passed on as is, and 5xx
+// answers are logged so the next one shows whose side it was on. Logs name only the endpoint, never a person.
+async function realtimeFetch(target: string, init: RequestInit, endpoint: string): Promise<Response | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await fetch(target, init);
+    } catch (e) {
+      console.warn("realtime fetch failed", endpoint, attempt, e instanceof Error ? e.message : "error");
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  return null;
 }

@@ -139,9 +139,8 @@ export function parseIcs(ics: string, from: number, to: number): CalEvent[] {
       continue;
     }
     const it = ev.iterator();
-    let next: InstanceType<typeof ICAL.Time> | null;
     let n = 0;
-    while ((next = it.next()) && n++ < MAX_OCCURRENCES_PER_SERIES) {
+    for (let next = it.next(); next && n++ < MAX_OCCURRENCES_PER_SERIES; next = it.next()) {
       const t = next.toJSDate().getTime();
       if (t >= to) break;
       if (t < from - 2 * 86400_000) continue;

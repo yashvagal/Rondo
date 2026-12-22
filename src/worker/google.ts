@@ -66,13 +66,13 @@ const unb64url = (s: string) => atob(s.replace(/-/g, "+").replace(/_/g, "/") + "
 // browser, so a sign-in link can't be replayed into someone else's session.
 export async function makeState(secret: string, email: string, nonce: string, nowS = Math.floor(Date.now() / 1000), org: GoogleOrg = DEFAULT_ORG): Promise<string> {
   const body = b64url(JSON.stringify({ e: email, n: nonce, x: nowS + STATE_TTL_S, ...(org === DEFAULT_ORG ? {} : { o: org }) }));
-  return `${body}.${await hmac(secret, "g1." + body)}`;
+  return `${body}.${await hmac(secret, `g1.${body}`)}`;
 }
 
 export async function readState(secret: string, state: string | null, nowS = Math.floor(Date.now() / 1000)): Promise<{ e: string; n: string; o?: GoogleOrg } | null> {
   if (!state || state.length > 1024) return null;
   const [body, sig] = state.split(".");
-  if (!body || !sig || !sameString(await hmac(secret, "g1." + body), sig)) return null;
+  if (!body || !sig || !sameString(await hmac(secret, `g1.${body}`), sig)) return null;
   try {
     const p = JSON.parse(unb64url(body)) as { e?: string; n?: string; x?: number; o?: string };
     if (typeof p.e !== "string" || typeof p.n !== "string" || typeof p.x !== "number" || p.x < nowS) return null;

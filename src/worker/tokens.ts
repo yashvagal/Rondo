@@ -46,7 +46,7 @@ export async function hmac(secret: string, data: string): Promise<string> {
 
 export async function signToken(secret: string, payload: TokenPayload): Promise<string> {
   const body = b64url(enc.encode(JSON.stringify(payload)));
-  return `${body}.${await hmac(secret, "t1." + body)}`;
+  return `${body}.${await hmac(secret, `t1.${body}`)}`;
 }
 
 export async function verifyToken(secret: string, token: string | null | undefined, nowS = Math.floor(Date.now() / 1000)): Promise<TokenPayload | null> {
@@ -57,7 +57,7 @@ export async function verifyToken(secret: string, token: string | null | undefin
   const sig = token.slice(dot + 1);
   let ok = false;
   try {
-    ok = await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64url(sig), enc.encode("t1." + body));
+    ok = await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64url(sig), enc.encode(`t1.${body}`));
   } catch {
     return null;
   }
@@ -91,7 +91,7 @@ export const ROOM_CODE_RE = /^(?:[a-z2-9]{3}-[a-z2-9]{3}-[a-z2-9]{3}|c-[a-z2-7]{
 // Calla rooms are derived from the booking uid so Calla needs no secret and no API call to make one.
 // Same derivation lives in Calla's Rondo video adapter; keep them in sync.
 export async function callaRoomCode(bookingUid: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode("rondo-calla:" + bookingUid)));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(`rondo-calla:${bookingUid}`)));
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
   let bits = 0;
   let value = 0;
