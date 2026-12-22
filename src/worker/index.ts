@@ -6,7 +6,7 @@ import { hostEmail } from "./access";
 import { cairnOrgFor, checkCairnKey, cleanCairnKey, cleanCairnOrg, loadCairnKey, saveCairnKey } from "./cairn";
 import { type CalEvent, calendarRoomCode, cleanFeedUrl, joinLabel, openUrl, sealUrl } from "./calendar";
 import { bookingForCode, callaHookSecret, cleanupCalla, handleCallaHook, upcomingFor } from "./calla";
-import { type RoomForCleanup, keepReason, tiedCodes } from "./cleanup";
+import { type RoomForCleanup, codesInText, keepReason, relatedFrom, tiedCodes } from "./cleanup";
 import { type Env, num } from "./env";
 import { type FileRow, checkUpload, deleteFile, expireFiles, fileLinkOk, saveFile, serveFile, signFileLink, storageCap, storageUsed } from "./files";
 import { cleanGiphyKey, forgetGiphyKey, loadGiphyKey, saveGiphyKey } from "./gifs";
@@ -416,17 +416,27 @@ async function handleCalendar(request: Request, env: Env, parts: string[], email
         if (e.end <= now - 15 * 60_000 || e.start >= now + 7 * 86400_000 || e.allDay) continue;
         // Calla bookings already show with their own room; skip the copy Calla wrote into the calendar.
         if (bookingStarts.some((t) => Math.abs(t - e.start) < 60_000)) continue;
-        events.push({ owner: f.owner_email, id: e.id, series: e.series, title: e.title, startAt: e.start, endAt: e.end, location: joinLabel(e.joinUrl, e.location), joinUrl: e.joinUrl });
+        // The Rondo room the invite already points at (a teammate's room, or one swapped in earlier), so Start
+        // opens that room instead of making a new one for the event.
+        const code = codesInText(`${e.joinUrl ?? ""} ${e.location ?? ""}`, env.PUBLIC_URL).find((c) => ROOM_CODE_RE.test(c));
+        events.push({ owner: f.owner_email, id: e.id, series: e.series, title: e.title, startAt: e.start, endAt: e.end, location: joinLabel(e.joinUrl, e.location), joinUrl: e.joinUrl, code });
       }
     }
     events.sort((a, b) => (a.startAt as number) - (b.startAt as number));
-    return json({ events: events.slice(0, 60) });
+    const shown = events.slice(0, 60);
+    return json({ events: shown, related: isAdmin(parseHosts(env.HOST_EMAILS), email) ? await relatedRooms(env, owners, shown) : [] });
   }
 
   if (parts[3] === "room" && method === "POST") {
-    const body = await readJson<{ owner?: string; id?: string; title?: string }>(request);
+    const body = await readJson<{ owner?: string; id?: string; title?: string; code?: string }>(request);
     const owner = (body?.owner || "").toLowerCase();
     if (!owner || !owners.includes(owner) || typeof body?.id !== "string" || body.id.length > 300) return err(400, "bad_request");
+    // The invite already carries a Rondo room (often a teammate's): open that one. Admins and the room's own
+    // hosts go in as host; anyone else gets the guest link.
+    if (typeof body.code === "string" && ROOM_CODE_RE.test(body.code) && (await getRoomOrCalla(env, body.code))) {
+      const host = isAdmin(parseHosts(env.HOST_EMAILS), email) || (await mayHost(env, body.code, owners));
+      return json({ code: body.code, guest: !host });
+    }
     const code = await calendarRoomCode(owner, body.id);
     await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'named', ?, ?)")
       .bind(code, cleanName(body.title, "Meeting"), owner, Date.now())
@@ -505,6 +515,19 @@ async function handleSwap(request: Request, env: Env, owners: string[]): Promise
   }
   if (body) return err(404, "no_calendar", "That calendar isn't connected with edit access.");
   return json({ accounts, events });
+}
+
+// Teammates' rooms on an admin's calendar this week (Yash, Dec 22: list the calls related to him). Admins host
+// any room, so these get a Join button; rooms the admin made are already in the main list.
+async function relatedRooms(env: Env, owners: string[], events: Record<string, unknown>[]) {
+  const firstAt = new Map<string, number>();
+  for (const e of events) if (typeof e.code === "string" && !firstAt.has(e.code)) firstAt.set(e.code, e.startAt as number);
+  const codes = [...firstAt.keys()].slice(0, 60);
+  if (!codes.length) return [];
+  const rows = await env.DB.prepare(`SELECT code, title, created_by FROM rooms WHERE archived = 0 AND code IN (${codes.map(() => "?").join(", ")})`)
+    .bind(...codes)
+    .all<{ code: string; title: string; created_by: string | null }>();
+  return relatedFrom(rows.results, owners, firstAt);
 }
 
 // Rooms that are no longer used and have nothing tied to them come off the list (cleanup.ts).

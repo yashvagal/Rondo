@@ -94,3 +94,11 @@ export async function tiedCodes(
   }
   return { saved, bookings, calendar };
 }
+
+// Rooms the admin didn't make, soonest meeting first. Calla rooms are already listed for admins.
+export function relatedFrom(rows: { code: string; title: string; created_by: string | null }[], owners: string[], firstAt: Map<string, number>) {
+  return rows
+    .filter((r) => r.created_by && r.created_by !== "calla" && !owners.includes(r.created_by))
+    .map((r) => ({ code: r.code, title: r.title, by: r.created_by as string, nextAt: firstAt.get(r.code) ?? 0 }))
+    .sort((a, b) => a.nextAt - b.nextAt);
+}

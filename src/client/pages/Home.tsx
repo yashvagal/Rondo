@@ -84,6 +84,14 @@ interface CalItem {
   endAt: number;
   location: string;
   joinUrl: string | null;
+  code?: string; // the Rondo room the invite already points at
+}
+// A teammate's room on an admin's calendar this week.
+interface RelatedRoom {
+  code: string;
+  title: string;
+  by: string;
+  nextAt: number;
 }
 interface Feed {
   owner: string;
@@ -523,6 +531,7 @@ export function Home() {
   const [recs, setRecs] = useState<{ recordings: RecRow[]; tracks: RecTrack[] } | null>(null);
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [calItems, setCalItems] = useState<CalItem[] | null>(null);
+  const [related, setRelated] = useState<RelatedRoom[]>([]);
   const [feeds, setFeeds] = useState<Feed[] | null>(null);
   const [files, setFiles] = useState<SharedFile[]>([]);
   const [title, setTitle] = useState("");
@@ -560,17 +569,18 @@ export function Home() {
     try {
       const f = await api<{ feeds: Feed[] }>("/api/host/calendar");
       setFeeds(f.feeds);
-      if (f.feeds.length) setCalItems((await api<{ events: CalItem[] }>("/api/host/calendar/upcoming")).events);
-      else setCalItems([]);
+      if (f.feeds.length) {
+        const up = await api<{ events: CalItem[]; related?: RelatedRoom[] }>("/api/host/calendar/upcoming");
+        setCalItems(up.events);
+        setRelated(up.related ?? []);
+      } else setCalItems([]);
     } catch {
       setCalItems([]);
     }
   }, []);
 
-  const calendarRoom = async (e: CalItem) => {
-    const r = await api<{ code: string }>("/api/host/calendar/room", { method: "POST", json: { owner: e.owner, id: e.series ?? e.id, title: e.title } });
-    return r.code;
-  };
+  const openCalendarRoom = (e: CalItem) => api<{ code: string; guest?: boolean }>("/api/host/calendar/room", { method: "POST", json: { owner: e.owner, id: e.series ?? e.id, title: e.title, code: e.code } });
+  const calendarRoom = async (e: CalItem) => (await openCalendarRoom(e)).code;
   const disconnectCalendar = async (owner: string) => {
     await api(`/api/host/calendar?owner=${encodeURIComponent(owner)}`, { method: "DELETE" }).catch(() => undefined);
     load();
@@ -689,7 +699,8 @@ export function Home() {
 
   const startCal = async (e: CalItem) => {
     try {
-      location.href = `/h/${await calendarRoom(e)}`;
+      const r = await openCalendarRoom(e);
+      location.href = `/${r.guest ? "r" : "h"}/${r.code}`;
     } catch {
       setError("Couldn't open a room for that meeting. Try again.");
     }
@@ -723,6 +734,7 @@ export function Home() {
   const pct = usage ? Math.min(100, (usage.usedGb / 1000) * 100) : 0;
   const usageState = usage ? usageWord(usage.state) : null;
   const otherRooms = (rooms ?? []).filter((r) => r.code !== personal);
+  const teamRooms = related.filter((t) => t.code !== personal && !(rooms ?? []).some((r) => r.code === t.code));
   const shownRooms = allRooms ? otherRooms : otherRooms.slice(0, 6);
   const recordings = recs?.recordings ?? [];
   const transcripts = recordings.filter((r) => r.transcript_key);
@@ -1020,6 +1032,27 @@ export function Home() {
               <button type="button" className="link-btn h-more" onClick={() => setAllRooms((v) => !v)}>
                 {allRooms ? "Show fewer" : `Show all ${otherRooms.length}`}
               </button>
+            )}
+            {teamRooms.length > 0 && (
+              <>
+                <h3 className="h-sub">From your teammates</h3>
+                {teamRooms.map((t) => (
+                  <div className="h-item h-room" key={t.code}>
+                    <div className="h-item-main">
+                      <span className="h-item-title">{t.title}</span>
+                      <span className="h-item-sub">
+                        {when(t.nextAt)} · {t.by}
+                      </span>
+                    </div>
+                    <div className="h-item-actions">
+                      <CopyLink icon code={t.code} />
+                      <a className="btn btn-sm" href={`/h/${t.code}`} aria-label={`Join ${t.title} as host`}>
+                        Join
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </>
             )}
           </section>
 

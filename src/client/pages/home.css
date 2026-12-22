@@ -95,6 +95,7 @@
 .h-sync-off { margin-left: auto; color: var(--muted); }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; }
 .h-more { align-self: flex-start; font-size: 14px; }
+.h-sub { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 
 .h-make { display: flex; gap: 8px; flex-wrap: wrap; }
 .h-make .input { flex: 1 1 180px; min-height: 40px; }

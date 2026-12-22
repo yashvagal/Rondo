@@ -9,6 +9,10 @@
    (`canHostHere`, `src/worker/index.ts:114`); if so the page moves to `/h/<code>`. Guests see only "Ask to
    join" (no host sign-in link since Dec 10; Calla emails give organizers their own `/h/` link). The same
    answer carries `brand` (Dec 22), so guests are offered the room's company background just like hosts.
+   Admins (Yash's four addresses) host every room. Since Dec 22 a calendar invite that already carries a Rondo link
+   opens that room from the home page (`POST /api/host/calendar/room` with `code`: host if allowed, else the guest
+   link), and admins see teammates' rooms on their calendar this week under "From your teammates" (`relatedRooms`
+   in `src/worker/index.ts`, `relatedFrom` in `src/worker/cleanup.ts`).
    `POST /api/guest/rooms/<code>/knock` signs a guest token (`src/worker/index.ts:123`). No account, no storage.
 3. Both connect `wss://.../ws/<code>?t=` (`src/worker/index.ts:665`). The Room DO puts guests in the
    lobby until a host admits them (or the waiting room is off), then sends a member token.

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
-const { CLEANUP_GRACE_MS, codesInText, keepReason } = await import("../src/worker/cleanup");
+const { CLEANUP_GRACE_MS, codesInText, keepReason, relatedFrom } = await import("../src/worker/cleanup");
 
 const NOW = 1_800_000_000_000;
 const old = NOW - CLEANUP_GRACE_MS - 1;
@@ -35,5 +35,26 @@ describe("room cleanup", () => {
     expect(codesInText("Join on Rondo: https://rondo.studiko.app/r/abc-def-ghi and rondo.studiko.app/h/C-Xyz12345678", "https://rondo.studiko.app")).toEqual(["abc-def-ghi", "c-xyz12345678"]);
     expect(codesInText("https://rondo-studiko.app/r/zzz-zzz-zzz https://evil.example/r/aaa-bbb-ccc", "https://rondo.studiko.app")).toEqual([]);
     expect(codesInText(null, "https://rondo.studiko.app")).toEqual([]);
+  });
+});
+
+describe("relatedFrom", () => {
+  it("lists only teammates' rooms, soonest first", () => {
+    const owners = ["yash@curanostics.health", "yash@nightingalesolution.com"];
+    const rows = [
+      { code: "aaa-aaa-aaa", title: "Mine", created_by: "yash@curanostics.health" },
+      { code: "bbb-bbb-bbb", title: "Kevin's sync", created_by: "kevin@nightingalesolution.com" },
+      { code: "c-abcdefghijkl", title: "Booking", created_by: "calla" },
+      { code: "ddd-ddd-ddd", title: "Old", created_by: null },
+      { code: "eee-eee-eee", title: "Ana's review", created_by: "ana@nightingalesolution.com" },
+    ];
+    const firstAt = new Map([
+      ["bbb-bbb-bbb", 2000],
+      ["eee-eee-eee", 1000],
+    ]);
+    expect(relatedFrom(rows, owners, firstAt)).toEqual([
+      { code: "eee-eee-eee", title: "Ana's review", by: "ana@nightingalesolution.com", nextAt: 1000 },
+      { code: "bbb-bbb-bbb", title: "Kevin's sync", by: "kevin@nightingalesolution.com", nextAt: 2000 },
+    ]);
   });
 });
