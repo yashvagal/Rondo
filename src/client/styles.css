@@ -558,3 +558,6 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; height: 24px; 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
+/* Tile menus float above the call (FloatingMenu in Call.tsx) so tiles don't cut them off. */
+.floating-menu { position: fixed; z-index: 70; }
+.floating-menu .menu { position: static; transform: none; max-height: calc(100vh - 16px); overflow-y: auto; }

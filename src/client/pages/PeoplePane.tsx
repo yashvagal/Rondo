@@ -38,7 +38,9 @@ export function useOutside<T extends HTMLElement>(open: boolean, close: () => vo
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) close();
+      const t = e.target as Element;
+      // A menu shown in a floating layer (see FloatingMenu in Call.tsx) counts as inside.
+      if (ref.current && !ref.current.contains(t) && !t.closest?.("[data-floating-menu]")) close();
     };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
