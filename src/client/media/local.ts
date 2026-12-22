@@ -103,7 +103,9 @@ function createLocal() {
   // camera light). Holding them for a few seconds covers the handover.
   const holdForHandover = (ms = 4000) => {
     const subs = [mic.broadcastTrack$.subscribe(), camera.broadcastTrack$.subscribe()];
-    setTimeout(() => subs.forEach((s) => s.unsubscribe()), ms);
+    setTimeout(() => {
+      for (const s of subs) s.unsubscribe();
+    }, ms);
   };
 
   // Your own view is mirrored like a mirror, except with a picture behind you: then it shows the way others

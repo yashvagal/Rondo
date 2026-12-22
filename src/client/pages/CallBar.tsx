@@ -24,7 +24,7 @@ export function Ctl(props: {
   className?: string;
 }) {
   return (
-    <button
+    <button type="button"
       className={`ctl ${props.state ?? ""} ${props.className ?? ""}`}
       onClick={props.onClick}
       aria-label={props.label}
@@ -44,10 +44,10 @@ export function SplitCtl(props: { kind: "mic" | "camera"; on: boolean; open: boo
   const name = props.kind === "mic" ? "microphone" : "camera";
   return (
     <div className={`split ${props.on ? "" : "off"} ${props.open ? "open" : ""}`}>
-      <button className="split-more" onClick={props.onMenu} aria-label={`Choose ${name}`} aria-expanded={props.open} title={`Choose ${name}`}>
+      <button type="button" className="split-more" onClick={props.onMenu} aria-label={`Choose ${name}`} aria-expanded={props.open} title={`Choose ${name}`}>
         <ChevronUp size={16} />
       </button>
-      <button
+      <button type="button"
         className="split-main"
         onClick={props.onToggle}
         aria-label={props.kind === "mic" ? (props.on ? "Mute microphone" : "Unmute microphone") : props.on ? "Turn camera off" : "Turn camera on"}
@@ -69,7 +69,7 @@ function DeviceList({ title, devices, active, onPick, fallback }: { title: strin
     <>
       <div className="menu-label">{title}</div>
       {devices.map((d, i) => (
-        <button key={d.deviceId || i} aria-pressed={d.deviceId === active} onClick={() => onPick(d)}>
+        <button type="button" key={d.deviceId || i} aria-pressed={d.deviceId === active} onClick={() => onPick(d)}>
           <span className="menu-check">{d.deviceId === active ? <Check size={16} /> : null}</span>
           <span className="menu-text">{shortLabel(d, i, fallback)}</span>
         </button>
@@ -111,7 +111,7 @@ export function DeviceMenu({ kind, local, onSettings }: { kind: "mic" | "camera"
           </div>
         )
       )}
-      <button onClick={onSettings}>
+      <button type="button" onClick={onSettings}>
         <Settings size={18} /> <span className="menu-text">All {kind === "mic" ? "audio" : "video"} settings</span>
       </button>
     </div>
@@ -141,14 +141,14 @@ export function AdjustView({ onClose }: { onClose: () => void }) {
     <div className="popover view-pop" role="dialog" aria-labelledby="view-title">
       <div className="popover-head">
         <strong id="view-title">Adjust view</strong>
-        <button className="icon-btn" onClick={onClose} aria-label="Close adjust view">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close adjust view">
           <X className="icon" />
         </button>
       </div>
       <p className="small muted">Saved for your next calls.</p>
       <div className="view-modes" role="radiogroup" aria-label="Layout">
         {MODES.map((m) => (
-          <button key={m.id} role="radio" aria-checked={view.mode === m.id} className="view-mode" onClick={() => set({ mode: m.id })}>
+          <button type="button" key={m.id} role="radio" aria-checked={view.mode === m.id} className="view-mode" onClick={() => set({ mode: m.id })}>
             {m.icon}
             <span className="view-mode-text">
               <b>{m.label}</b>
@@ -176,7 +176,7 @@ export function MeetingInfo({ title, code, onClose, children }: { title: string;
     <div className="popover right" role="dialog" aria-labelledby="info-title">
       <div className="popover-head">
         <strong id="info-title">Meeting details</strong>
-        <button className="icon-btn" onClick={onClose} aria-label="Close meeting details">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close meeting details">
           <X className="icon" />
         </button>
       </div>
@@ -184,7 +184,7 @@ export function MeetingInfo({ title, code, onClose, children }: { title: string;
       <div className="info-link">
         <span className="small">{link.replace(/^https?:\/\//, "")}</span>
       </div>
-      <button
+      <button type="button"
         className="btn btn-primary"
         onClick={async () => {
           try {

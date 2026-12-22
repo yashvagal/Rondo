@@ -101,6 +101,7 @@ export function useActiveSpeaker(tracks: Record<string, MediaStreamTrack | null 
     .map(([pid, t]) => `${pid}:${t?.id ?? ""}`)
     .sort()
     .join(",");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on `key` (who and which track) so a new tracks object with the same tracks doesn't rebuild the meters
   useEffect(() => {
     const ac = audioCtx();
     const meters: { pid: string; analyser: AnalyserNode | null; source: MediaStreamAudioSourceNode | null }[] = [];
@@ -143,6 +144,6 @@ export function useActiveSpeaker(tracks: Record<string, MediaStreamTrack | null 
         m.analyser?.disconnect();
       }
     };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key]);
   return speaker;
 }

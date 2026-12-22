@@ -23,17 +23,17 @@ export function ActivitiesPane({ rs, isHost, canAsk, selfPid = "" }: { rs: RoomS
   return (
     <div className="panel-body acts">
       <div className={`seg acts-seg ${roomsTab ? "four" : ""}`} role="group" aria-label="Activities">
-        <button aria-pressed={sub === "polls"} onClick={() => setSub("polls")}>
+        <button type="button" aria-pressed={sub === "polls"} onClick={() => setSub("polls")}>
           Polls{pendingPolls(a) ? <span className="acts-dot" aria-label="new" /> : null}
         </button>
-        <button aria-pressed={sub === "qa"} onClick={() => setSub("qa")}>
+        <button type="button" aria-pressed={sub === "qa"} onClick={() => setSub("qa")}>
           Q&amp;A{openQs ? <span className="acts-num">{openQs}</span> : null}
         </button>
-        <button aria-pressed={sub === "timer"} onClick={() => setSub("timer")}>
+        <button type="button" aria-pressed={sub === "timer"} onClick={() => setSub("timer")}>
           Timer{a.timer ? <span className="acts-dot" aria-label="running" /> : null}
         </button>
         {roomsTab && (
-          <button aria-pressed={sub === "rooms"} onClick={() => setSub("rooms")}>
+          <button type="button" aria-pressed={sub === "rooms"} onClick={() => setSub("rooms")}>
             Rooms{rs.room?.breakout ? <span className="acts-dot" aria-label="open" /> : null}
           </button>
         )}
@@ -59,8 +59,13 @@ function Empty({ icon, children }: { icon: React.ReactNode; children: React.Reac
 
 function NewPoll({ act, onDone }: { act: (m: Record<string, unknown>) => void; onDone: () => void }) {
   const [q, setQ] = useState("");
-  const [options, setOptions] = useState(["", ""]);
-  const filled = options.map((o) => o.trim()).filter(Boolean);
+  // Each option keeps its own id so removing one from the middle doesn't move typing focus to its neighbour.
+  const nextId = useRef(2);
+  const [options, setOptions] = useState([
+    { id: 0, text: "" },
+    { id: 1, text: "" },
+  ]);
+  const filled = options.map((o) => o.text.trim()).filter(Boolean);
   const dupes = new Set(filled.map((o) => o.toLowerCase())).size !== filled.length;
   const ok = q.trim() && filled.length >= 2 && !dupes;
   const submit = (e: FormEvent) => {
@@ -73,21 +78,24 @@ function NewPoll({ act, onDone }: { act: (m: Record<string, unknown>) => void; o
     <form className="set-section acts-form" onSubmit={submit}>
       <label className="field">
         <span className="small muted">Question</span>
-        <input className="input" value={q} onChange={(e) => setQ(e.target.value)} maxLength={LIMITS.pollQ} placeholder="What should we decide?" autoFocus />
+        <input className="input" value={q} onChange={(e) => setQ(e.target.value)} maxLength={LIMITS.pollQ} placeholder="What should we decide?"
+          // biome-ignore lint/a11y/noAutofocus: the form opens because the person just pressed New poll, so the question box is where they expect to type
+          autoFocus
+        />
       </label>
       <div className="acts-options">
         {options.map((o, i) => (
-          <div className="acts-option" key={i}>
+          <div className="acts-option" key={o.id}>
             <input
               className="input"
-              value={o}
+              value={o.text}
               maxLength={LIMITS.option}
               placeholder={`Option ${i + 1}`}
               aria-label={`Option ${i + 1}`}
-              onChange={(e) => setOptions((all) => all.map((x, j) => (j === i ? e.target.value : x)))}
+              onChange={(e) => setOptions((all) => all.map((x) => (x.id === o.id ? { ...x, text: e.target.value } : x)))}
             />
             {options.length > 2 && (
-              <button type="button" className="icon-btn" aria-label={`Remove option ${i + 1}`} onClick={() => setOptions((all) => all.filter((_, j) => j !== i))}>
+              <button type="button" className="icon-btn" aria-label={`Remove option ${i + 1}`} onClick={() => setOptions((all) => all.filter((x) => x.id !== o.id))}>
                 <X size={16} />
               </button>
             )}
@@ -97,7 +105,7 @@ function NewPoll({ act, onDone }: { act: (m: Record<string, unknown>) => void; o
       {dupes && <span className="small acts-warn">Two options say the same thing.</span>}
       <div className="acts-row">
         {options.length < LIMITS.options && (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOptions((all) => [...all, ""])}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOptions((all) => [...all, { id: nextId.current++, text: "" }])}>
             <Plus size={14} /> Add option
           </button>
         )}
@@ -128,7 +136,7 @@ function PollCard({ p, isHost, act, toChat }: { p: PollView; isHost: boolean; ac
           const pct = p.total ? Math.round((p.counts[i] / p.total) * 100) : 0;
           const picked = p.mine === i;
           return (
-            <button
+            <button type="button"
               key={o}
               role="radio"
               aria-checked={picked}
@@ -157,14 +165,14 @@ function PollCard({ p, isHost, act, toChat }: { p: PollView; isHost: boolean; ac
       </div>
       {isHost && (
         <div className="acts-row">
-          <button className="btn btn-sm" onClick={() => act({ op: "pollOpen", id: p.id, on: !p.open })}>
+          <button type="button" className="btn btn-sm" onClick={() => act({ op: "pollOpen", id: p.id, on: !p.open })}>
             {p.open ? "Close poll" : "Reopen"}
           </button>
-          <button className="btn btn-sm" onClick={() => toChat(`Poll results: ${pollSummary(p)}`)}>
+          <button type="button" className="btn btn-sm" onClick={() => toChat(`Poll results: ${pollSummary(p)}`)}>
             <Share2 size={14} /> Post results
           </button>
           <span className="grow" />
-          <button className="icon-btn" onClick={() => act({ op: "pollRemove", id: p.id })} aria-label={`Delete the poll ${p.q}`} title="Delete poll">
+          <button type="button" className="icon-btn" onClick={() => act({ op: "pollRemove", id: p.id })} aria-label={`Delete the poll ${p.q}`} title="Delete poll">
             <Trash2 size={16} />
           </button>
         </div>
@@ -178,7 +186,7 @@ function Polls({ polls, isHost, act, toChat }: { polls: PollView[]; isHost: bool
   return (
     <>
       {isHost && !making && (
-        <button className="btn btn-primary acts-new" onClick={() => setMaking(true)}>
+        <button type="button" className="btn btn-primary acts-new" onClick={() => setMaking(true)}>
           <Plus size={16} /> New poll
         </button>
       )}
@@ -219,7 +227,7 @@ function Questions({ a, isHost, canAsk, act }: { a: ActivityView; isHost: boolea
       {a.questions.length === 0 && <Empty icon={<CircleHelp size={26} />}>No questions yet. Upvote the ones you want answered and the host sees them in order.</Empty>}
       {a.questions.map((q) => (
         <article className={`acts-q ${q.answered ? "done" : ""}`} key={q.id}>
-          <button className={`acts-up ${q.upped ? "on" : ""}`} onClick={() => act({ op: "upvote", id: q.id })} disabled={q.mine || q.answered} aria-pressed={q.upped} aria-label={`${q.upped ? "Remove your upvote" : "Upvote"}, ${q.ups} so far`}>
+          <button type="button" className={`acts-up ${q.upped ? "on" : ""}`} onClick={() => act({ op: "upvote", id: q.id })} disabled={q.mine || q.answered} aria-pressed={q.upped} aria-label={`${q.upped ? "Remove your upvote" : "Upvote"}, ${q.ups} so far`}>
             <ThumbsUp size={15} />
             <span>{q.ups}</span>
           </button>
@@ -232,12 +240,12 @@ function Questions({ a, isHost, canAsk, act }: { a: ActivityView; isHost: boolea
           </div>
           <div className="acts-q-tools">
             {isHost && (
-              <button className="icon-btn" onClick={() => act({ op: "answered", id: q.id, on: !q.answered })} aria-label={q.answered ? "Mark as not answered" : "Mark as answered"} title={q.answered ? "Not answered" : "Answered"}>
+              <button type="button" className="icon-btn" onClick={() => act({ op: "answered", id: q.id, on: !q.answered })} aria-label={q.answered ? "Mark as not answered" : "Mark as answered"} title={q.answered ? "Not answered" : "Answered"}>
                 <Check size={16} />
               </button>
             )}
             {(isHost || q.mine) && (
-              <button className="icon-btn" onClick={() => act({ op: "unask", id: q.id })} aria-label="Delete question" title="Delete">
+              <button type="button" className="icon-btn" onClick={() => act({ op: "unask", id: q.id })} aria-label="Delete question" title="Delete">
                 <Trash2 size={16} />
               </button>
             )}
@@ -281,7 +289,7 @@ function TimerTab({ a, isHost, skew, act }: { a: ActivityView; isHost: boolean; 
             <span style={{ width: `${Math.max(0, Math.min(100, (left / (a.timer.secs * 1000)) * 100))}%` }} />
           </div>
           {isHost && (
-            <button className="btn btn-sm" onClick={() => act({ op: "timerStop" })}>
+            <button type="button" className="btn btn-sm" onClick={() => act({ op: "timerStop" })}>
               {left > 0 ? "Stop timer" : "Clear"}
             </button>
           )}
@@ -297,7 +305,7 @@ function TimerTab({ a, isHost, skew, act }: { a: ActivityView; isHost: boolean; 
           </label>
           <div className="acts-presets">
             {PRESETS.map((m) => (
-              <button key={m} className="btn btn-sm" onClick={() => start(m)}>
+              <button type="button" key={m} className="btn btn-sm" onClick={() => start(m)}>
                 {m} min
               </button>
             ))}
@@ -338,7 +346,7 @@ export function TimerPill({ rs, onOpen }: { rs: RoomSocket; onOpen: () => void }
   }, [timer, left]);
   if (!timer || left < -15_000) return null;
   return (
-    <button className={`timer-pill ${left <= 0 ? "up" : left < 30_000 ? "soon" : ""}`} onClick={onOpen} aria-label={left > 0 ? `Timer, ${clockLeft(left)} left${timer.label ? `, ${timer.label}` : ""}` : "Time's up"}>
+    <button type="button" className={`timer-pill ${left <= 0 ? "up" : left < 30_000 ? "soon" : ""}`} onClick={onOpen} aria-label={left > 0 ? `Timer, ${clockLeft(left)} left${timer.label ? `, ${timer.label}` : ""}` : "Time's up"}>
       <TimerIcon size={16} />
       <span className="timer-left">{left > 0 ? clockLeft(left) : "Time's up"}</span>
       {timer.label && <span className="timer-label">{timer.label}</span>}

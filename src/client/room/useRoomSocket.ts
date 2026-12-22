@@ -150,6 +150,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
       };
       ws.onmessage = (ev) => {
         lastHeard = Date.now();
+        // biome-ignore lint/suspicious/noExplicitAny: messages come from our own room server; each case below reads and checks its own fields
         let m: Record<string, any>;
         try {
           m = JSON.parse(ev.data);

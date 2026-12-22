@@ -136,16 +136,16 @@ export function PipView(props: {
         )}
       </div>
       <div className="pip-bar">
-        <button className={`ctl ${micOn ? "" : "off"}`} onClick={() => local.mic.toggleBroadcasting()} aria-label={micOn ? "Mute microphone" : "Unmute microphone"} aria-pressed={!micOn}>
+        <button type="button" className={`ctl ${micOn ? "" : "off"}`} onClick={() => local.mic.toggleBroadcasting()} aria-label={micOn ? "Mute microphone" : "Unmute microphone"} aria-pressed={!micOn}>
           {micOn ? <Mic className="icon" /> : <MicOff className="icon" />}
         </button>
-        <button className={`ctl ${camOn ? "" : "off"}`} onClick={() => local.camera.toggleBroadcasting()} aria-label={camOn ? "Turn camera off" : "Turn camera on"} aria-pressed={!camOn}>
+        <button type="button" className={`ctl ${camOn ? "" : "off"}`} onClick={() => local.camera.toggleBroadcasting()} aria-label={camOn ? "Turn camera off" : "Turn camera on"} aria-pressed={!camOn}>
           {camOn ? <Video className="icon" /> : <VideoOff className="icon" />}
         </button>
-        <button className={`ctl ${props.handUp ? "on" : ""}`} onClick={props.onHand} aria-label={props.handUp ? "Lower your hand" : "Raise your hand"} aria-pressed={props.handUp}>
+        <button type="button" className={`ctl ${props.handUp ? "on" : ""}`} onClick={props.onHand} aria-label={props.handUp ? "Lower your hand" : "Raise your hand"} aria-pressed={props.handUp}>
           <Hand className="icon" />
         </button>
-        <button className="ctl leave" onClick={props.onLeave} aria-label="Leave the call">
+        <button type="button" className="ctl leave" onClick={props.onLeave} aria-label="Leave the call">
           <PhoneOff className="icon" />
         </button>
       </div>

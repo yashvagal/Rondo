@@ -46,6 +46,7 @@ export function useCall(opts: {
   const hasToken = !!mediaToken;
 
   // One PartyTracks session per call, created once we're let in.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` is the reconnect button: bumping it must rebuild the session
   useEffect(() => {
     const mediaToken = tokenRef.current;
     if (!hasToken || !mediaToken || !active) return;
@@ -104,7 +105,11 @@ export function useCall(opts: {
       let currentPc: RTCPeerConnection | null = null;
       let lastPc: RTCPeerConnection | null = null;
       let last = 0;
-      subs.push(pt.peerConnection$.subscribe((pc) => (currentPc = pc)));
+      subs.push(
+        pt.peerConnection$.subscribe((pc) => {
+          currentPc = pc;
+        }),
+      );
       const timer = window.setInterval(async () => {
         const pc = currentPc;
         if (!pc) return;

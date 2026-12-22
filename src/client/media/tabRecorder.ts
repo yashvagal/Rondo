@@ -41,7 +41,10 @@ async function openSink(name: string): Promise<Sink> {
     const w = await fh.createWritable();
     let chain = Promise.resolve();
     return {
-      write: (b) => (chain = chain.then(() => w.write(b))),
+      write: (b) => {
+        chain = chain.then(() => w.write(b));
+        return chain;
+      },
       finish: async () => {
         await chain;
         await w.close();
@@ -51,7 +54,10 @@ async function openSink(name: string): Promise<Sink> {
     };
   } catch {
     const parts: Blob[] = [];
-    return { write: async (b) => void parts.push(b), finish: async () => new Blob(parts), cleanup: () => (parts.length = 0) };
+    return { write: async (b) => void parts.push(b), finish: async () => new Blob(parts), cleanup: () => {
+        parts.length = 0;
+      },
+    };
   }
 }
 
@@ -122,7 +128,7 @@ export class TabRecorder {
     this.rec = null;
     if (rec.state !== "inactive") rec.stop();
     await this.done;
-    this.display?.getTracks().forEach((t) => t.stop());
+    for (const t of this.display?.getTracks() ?? []) t.stop();
     this.micSub?.unsubscribe();
     this.sleep?.();
     this.ctx?.close().catch(() => undefined);

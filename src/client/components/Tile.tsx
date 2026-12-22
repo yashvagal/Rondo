@@ -10,11 +10,13 @@ export type Rid = "h" | "m" | "l";
 
 export function usePulledVideo(pt: PartyTracks | null, meta: TrackMeta | undefined, rid: Rid, simulcast: boolean) {
   const [track, setTrack] = useState<MediaStreamTrack | null>(null);
-  const rid$ = useMemo(() => new BehaviorSubject<string | undefined>(rid), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // biome-ignore lint/correctness/useExhaustiveDependencies: made once; later changes of `rid` are pushed into it by the effect below
+  const rid$ = useMemo(() => new BehaviorSubject<string | undefined>(rid), []);
   useEffect(() => {
     if (rid$.value !== rid) rid$.next(rid);
   }, [rid, rid$]);
   const key = meta ? `${meta.sessionId}/${meta.trackName}` : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on `key` (session/track name) so a new meta object for the same track doesn't re-pull; `rid$` never changes
   useEffect(() => {
     if (!pt || !meta) {
       setTrack(null);
@@ -25,7 +27,7 @@ export function usePulledVideo(pt: PartyTracks | null, meta: TrackMeta | undefin
       sub.unsubscribe();
       setTrack(null);
     };
-  }, [pt, key, simulcast]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pt, key, simulcast]);
   return track;
 }
 
@@ -105,7 +107,7 @@ export function Tile(props: {
       {(props.onPin || props.menu) && (
         <div className="tile-menu">
           {props.onPin && (
-            <button className="icon-btn" style={{ background: "var(--overlay)", color: "var(--tile-text)" }} onClick={props.onPin} aria-label={props.pinned ? "Unpin" : "Pin to the stage"} title={props.pinned ? "Unpin" : "Pin"}>
+            <button type="button" className="icon-btn" style={{ background: "var(--overlay)", color: "var(--tile-text)" }} onClick={props.onPin} aria-label={props.pinned ? "Unpin" : "Pin to the stage"} title={props.pinned ? "Unpin" : "Pin"}>
               {props.pinned ? <PinOff className="icon" /> : <Pin className="icon" />}
             </button>
           )}

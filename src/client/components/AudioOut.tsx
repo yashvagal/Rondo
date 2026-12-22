@@ -33,6 +33,7 @@ export function useRemoteAudio(pt: PartyTracks | null, people: PersonView[], sel
   }
   const key = [...wanted.keys()].sort().join("|");
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on `key`, a sorted summary of `wanted`, so a re-render with the same people doesn't re-pull audio; `drop` only touches refs
   useEffect(() => {
     // A new media session means every pull has to start again on it. Keeping the old pulls left us
     // hearing nobody (and held the old connection open) after the call reconnected.
@@ -57,7 +58,7 @@ export function useRemoteAudio(pt: PartyTracks | null, people: PersonView[], sel
       });
       subs.current.set(k, sub);
     }
-  }, [pt, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pt, key]);
 
   useEffect(
     () => () => {

@@ -23,7 +23,9 @@ function getSegmenter(): Promise<ImageSegmenter> {
         outputConfidenceMasks: true,
       });
     })();
-    segmenterPromise.catch(() => (segmenterPromise = null));
+    segmenterPromise.catch(() => {
+      segmenterPromise = null;
+    });
   }
   return segmenterPromise;
 }

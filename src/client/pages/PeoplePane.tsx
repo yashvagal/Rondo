@@ -11,7 +11,7 @@ import "./controls.css";
 export function CopyRoomLink({ code }: { code: string }) {
   const [done, setDone] = useState(false);
   return (
-    <button
+    <button type="button"
       className="btn btn-sm btn-primary"
       style={{ width: "100%" }}
       onClick={async () => {
@@ -89,36 +89,36 @@ export function PersonMenu(props: {
       onKeyDown={menuKeys(onDone)}
     >
       {props.canChat && (
-        <button role="menuitem" onClick={() => (props.onMessage(p), onDone())}>
+        <button type="button" role="menuitem" onClick={() => (props.onMessage(p), onDone())}>
           <MessageSquare size={18} /> Message privately
         </button>
       )}
       {isHost && (
         <>
-          <button role="menuitem" onClick={() => act({ t: "spotlight", pid: spot ? null : p.pid })}>
+          <button type="button" role="menuitem" onClick={() => act({ t: "spotlight", pid: spot ? null : p.pid })}>
             {spot ? <StarOff size={18} /> : <Star size={18} />} {spot ? "Remove spotlight" : "Spotlight for everyone"}
           </button>
           {p.mic ? (
-            <button role="menuitem" onClick={() => act({ t: "mute", pid: p.pid })}>
+            <button type="button" role="menuitem" onClick={() => act({ t: "mute", pid: p.pid })}>
               <MicOff size={18} /> Mute
             </button>
           ) : (
-            <button role="menuitem" onClick={() => act({ t: "askUnmute", pid: p.pid })}>
+            <button type="button" role="menuitem" onClick={() => act({ t: "askUnmute", pid: p.pid })}>
               <Mic size={18} /> Ask to unmute
             </button>
           )}
           {p.hand ? (
-            <button role="menuitem" onClick={() => act({ t: "lowerHand", pid: p.pid })}>
+            <button type="button" role="menuitem" onClick={() => act({ t: "lowerHand", pid: p.pid })}>
               <Hand size={18} /> Lower hand
             </button>
           ) : null}
           {(p.role !== "host" || p.cohost) && (
-            <button role="menuitem" onClick={() => act({ t: "cohost", pid: p.pid, on: !p.cohost })}>
+            <button type="button" role="menuitem" onClick={() => act({ t: "cohost", pid: p.pid, on: !p.cohost })}>
               <UserCog size={18} /> {p.cohost ? "Remove as co-host" : "Make co-host"}
             </button>
           )}
           {p.role !== "host" && (
-            <button role="menuitem" className="danger" onClick={() => act({ t: "remove", pid: p.pid })}>
+            <button type="button" role="menuitem" className="danger" onClick={() => act({ t: "remove", pid: p.pid })}>
               <UserMinus size={18} /> Remove from call
             </button>
           )}
@@ -166,7 +166,7 @@ function PersonRow({ p, rs, isHost, you, handNo, canChat, onMessage }: { p: Pers
         {p.mic ? <Mic size={16} aria-label="Mic on" /> : <MicOff size={16} aria-label="Muted" className="is-muted" />}
       </span>
       {hasMenu && (
-        <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label={`Options for ${p.name}`} aria-expanded={open} title="More options">
+        <button type="button" className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label={`Options for ${p.name}`} aria-expanded={open} title="More options">
           <MoreVertical className="icon" />
         </button>
       )}
@@ -197,7 +197,7 @@ export function PeoplePane({ rs, isHost, canChat, onMessage }: { rs: RoomSocket;
             <div className="lobby-head">
               <span className="group-label">Waiting to join · {rs.lobby.length}</span>
               {rs.lobby.length > 1 && (
-                <button className="btn btn-sm btn-primary" onClick={() => rs.send({ t: "admitAll" })}>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => rs.send({ t: "admitAll" })}>
                   Let everyone in
                 </button>
               )}
@@ -210,10 +210,10 @@ export function PeoplePane({ rs, isHost, canChat, onMessage }: { rs: RoomSocket;
                   <div className="person-sub">{waitedFor(l.since)}</div>
                   {l.note && <div className="lobby-note">"{l.note}"</div>}
                 </div>
-                <button className="btn btn-sm btn-primary" onClick={() => rs.send({ t: "admit", pid: l.pid })}>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => rs.send({ t: "admit", pid: l.pid })}>
                   Let in
                 </button>
-                <button className="icon-btn" onClick={() => rs.send({ t: "deny", pid: l.pid })} aria-label={`Don't let ${l.name} in`} title="Don't let in">
+                <button type="button" className="icon-btn" onClick={() => rs.send({ t: "deny", pid: l.pid })} aria-label={`Don't let ${l.name} in`} title="Don't let in">
                   <X className="icon" />
                 </button>
               </div>
@@ -226,7 +226,7 @@ export function PeoplePane({ rs, isHost, canChat, onMessage }: { rs: RoomSocket;
               <Hand size={13} aria-hidden="true" /> Raised hands · {hands.length}
             </span>
             {isHost && (
-              <button className="btn btn-sm" onClick={() => rs.send({ t: "lowerAll" })}>
+              <button type="button" className="btn btn-sm" onClick={() => rs.send({ t: "lowerAll" })}>
                 Lower all
               </button>
             )}

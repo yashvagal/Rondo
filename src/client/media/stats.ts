@@ -3,13 +3,13 @@
 export async function bytesReceived(pc: RTCPeerConnection): Promise<number> {
   const stats = await pc.getStats();
   let total = 0;
-  stats.forEach((s) => {
+  for (const s of stats.values()) {
     if (s.type === "transport" && typeof s.bytesReceived === "number") total += s.bytesReceived;
-  });
+  }
   if (total === 0) {
-    stats.forEach((s) => {
+    for (const s of stats.values()) {
       if (s.type === "candidate-pair" && s.nominated && typeof s.bytesReceived === "number") total += s.bytesReceived;
-    });
+    }
   }
   return total;
 }
@@ -39,12 +39,12 @@ export async function linkTotals(pc: RTCPeerConnection): Promise<{ rttMs: number
   let rttMs: number | null = null;
   let lost = 0;
   let received = 0;
-  stats.forEach((s) => {
+  for (const s of stats.values()) {
     if (s.type === "candidate-pair" && s.nominated && typeof s.currentRoundTripTime === "number") rttMs = s.currentRoundTripTime * 1000;
     if (s.type === "inbound-rtp") {
       if (typeof s.packetsLost === "number") lost += Math.max(0, s.packetsLost);
       if (typeof s.packetsReceived === "number") received += s.packetsReceived;
     }
-  });
+  }
   return { rttMs, lost, received };
 }

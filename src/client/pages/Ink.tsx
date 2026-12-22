@@ -45,7 +45,7 @@ export function InkLayer(props: {
 }) {
   const { strokes, selfPid, canDraw, canModerate, board } = props;
   // Every ink message names which surface it is for, so board and screen drawings never mix.
-  const send = useCallback((m: Record<string, unknown>) => props.send(board ? { ...m, board: true } : m), [props.send, board]); // eslint-disable-line react-hooks/exhaustive-deps
+  const send = useCallback((m: Record<string, unknown>) => props.send(board ? { ...m, board: true } : m), [props.send, board]);
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool | null>(null);
@@ -171,7 +171,7 @@ export function InkLayer(props: {
       frame.current = 0;
       video.current?.removeEventListener("resize", requestDraw);
     };
-  }, [requestDraw]);
+  }, [requestDraw, board]);
 
   const addLaser = (pid: string, name: string, c: string, x: number, y: number) => {
     const l = lasers.current.get(pid) ?? { name, color: c, trail: [] };
@@ -332,12 +332,14 @@ export function InkLayer(props: {
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
-        aria-hidden="true"
+        role="img"
+        aria-label={board ? "Whiteboard drawings" : "Drawings on the shared screen"}
       />
       {textAt && (
         <input
           className="ink-text"
           style={{ left: textAt.px, top: textAt.py - textSize(rect.current) - 6, color, fontSize: textSize(rect.current) }}
+          // biome-ignore lint/a11y/noAutofocus: the box appears where the person just clicked with the text tool, so typing goes straight in
           autoFocus
           maxLength={200}
           aria-label="Text to add to the screen"
@@ -355,38 +357,38 @@ export function InkLayer(props: {
       {tool ? (
         <div className="ink-tools" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
           {TOOLS.map((t) => (
-            <button key={t.id} className="ink-btn" aria-pressed={tool === t.id} aria-label={t.label} title={t.label} onClick={() => setTool(t.id)}>
+            <button type="button" key={t.id} className="ink-btn" aria-pressed={tool === t.id} aria-label={t.label} title={t.label} onClick={() => setTool(t.id)}>
               {t.icon}
             </button>
           ))}
           <span className="ink-rule" />
           {palette.map((c) => (
-            <button key={c} className="ink-swatch" style={{ background: c }} aria-pressed={color === c} aria-label={`${COLOR_NAMES[c]} ink`} title={COLOR_NAMES[c]} onClick={() => setColor(c)} />
+            <button type="button" key={c} className="ink-swatch" style={{ background: c }} aria-pressed={color === c} aria-label={`${COLOR_NAMES[c]} ink`} title={COLOR_NAMES[c]} onClick={() => setColor(c)} />
           ))}
           <span className="ink-rule" />
-          <button className="ink-btn" onClick={undo} aria-label="Undo my last drawing" title="Undo (Ctrl+Z)">
+          <button type="button" className="ink-btn" onClick={undo} aria-label="Undo my last drawing" title="Undo (Ctrl+Z)">
             <Undo2 size={18} />
           </button>
           {canModerate && (
-            <button className="ink-btn" onClick={() => send({ t: "ink", op: "clear" })} aria-label="Clear all drawings" title="Clear all" disabled={!strokes.length}>
+            <button type="button" className="ink-btn" onClick={() => send({ t: "ink", op: "clear" })} aria-label="Clear all drawings" title="Clear all" disabled={!strokes.length}>
               <Trash2 size={18} />
             </button>
           )}
-          <button className="ink-btn" onClick={saveImage} aria-label="Save the screen with drawings as an image" title="Save image">
+          <button type="button" className="ink-btn" onClick={saveImage} aria-label="Save the screen with drawings as an image" title="Save image">
             <Camera size={18} />
           </button>
-          <button className="ink-btn" onClick={() => (setTool(null), setTextAt(null))} aria-label="Stop drawing" title="Stop drawing">
+          <button type="button" className="ink-btn" onClick={() => (setTool(null), setTextAt(null))} aria-label="Stop drawing" title="Stop drawing">
             <X size={18} />
           </button>
         </div>
       ) : (
         <div className="ink-actions">
           {canDraw && (
-            <button className="ink-chip" onClick={() => setTool("pen")}>
+            <button type="button" className="ink-chip" onClick={() => setTool("pen")}>
               <PenLine size={16} /> Draw
             </button>
           )}
-          <button className="ink-chip icon-only" onClick={saveImage} aria-label="Save the screen with drawings as an image" title="Save image">
+          <button type="button" className="ink-chip icon-only" onClick={saveImage} aria-label="Save the screen with drawings as an image" title="Save image">
             <Camera size={16} />
           </button>
         </div>
