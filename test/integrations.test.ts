@@ -59,7 +59,7 @@ describe("calla webhook", () => {
     const body = JSON.stringify(payload());
     const sig = createHmac("sha256", secret).update(body).digest("hex");
     expect(await signatureOk(secret, body, sig)).toBe(true);
-    expect(await signatureOk(secret, body + " ", sig)).toBe(false);
+    expect(await signatureOk(secret, `${body} `, sig)).toBe(false);
     expect(await signatureOk(secret, body, null)).toBe(false);
     expect(await signatureOk(secret, body, "00")).toBe(false);
   });

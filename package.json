@@ -7,6 +7,7 @@
     "build": "npm run vendor && vite build",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
     "test": "vitest run",
+    "lint": "npx --yes @biomejs/biome@1.9.4 lint",
     "deploy": "npm run build && wrangler deploy",
     "dev": "vite",
     "deploy:ci": "wrangler d1 migrations apply rondo --remote && wrangler deploy"

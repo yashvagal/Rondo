@@ -5,6 +5,8 @@
   an HMAC cookie tying the session to that person; other calls need the cookie (`src/worker/proxy.ts:55`).
 - Only session endpoints pass (`SESSION_PATH`, line 12). Request headers are rebuilt, so cookies and
   Access tokens never reach Cloudflare's API.
+- A forwarded call that gets no response at all is tried once more after 250 ms (`realtimeFetch`, Dec 22); a 5xx
+  answer is passed on and logged with the endpoint only ("realtime upstream error").
 - Cameras send three simulcast layers (`src/client/room/useCall.ts`); tiles pull `h`, `m` or `l` by size
   (`src/client/pages/Call.tsx`, `ridFor`); Data saver forces `l` for camera tiles, screens stay sharp. Audio is pulled
   once per person (`src/client/components/AudioOut.tsx`) and pulled again when the media session is rebuilt.
@@ -24,6 +26,8 @@
   settings live only in the browser's localStorage (`src/client/media/callPrefs.ts`: `rondo-mirror`, `rondo-dataSaver`,
   `rondo-soundKnock`, `rondo-soundChat`); nothing goes to the server. Host meeting toggles in Settings send the same
   `waiting`, `lock` and `muteAll` socket messages as the Host controls menu.
+- Backgrounds: company pictures (Nightingale, Studiko) are bundled from `src/client/media/brand/` into `/assets/`
+  (public, so guests can use them, Dec 22); places hotlink Unsplash; presets are drawn in code.
 - Self view (Dec 19): your own view is mirrored when "Mirror my video" is on, except while a picture background
   is on (`selfMirror$` in `src/client/media/local.ts`), so a company name or sign reads the right way round.
   Others always see the camera unmirrored.

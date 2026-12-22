@@ -1,0 +1,28 @@
+{
+  "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
+  // Lint only. The code keeps its own formatting; a repo-wide reformat would bury real changes.
+  "formatter": { "enabled": false },
+  "organizeImports": { "enabled": false },
+  "files": { "include": ["src/**", "test/**"] },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true,
+      "style": {
+        // Used only right after an explicit check, where TypeScript can't follow the narrowing.
+        "noNonNullAssertion": "off",
+        // Short "do two things" click handlers read better as (a(), b()) than as blocks.
+        "noCommaOperator": "off"
+      },
+      "suspicious": {
+        // The worker strips control characters from user text on purpose.
+        "noControlCharactersInRegex": "off"
+      },
+      "a11y": {
+        // Popovers and toolbars use ARIA roles on purpose; native fieldset, output and dialog
+        // bring browser styling and focus behaviour these menus don't want.
+        "useSemanticElements": "off"
+      }
+    }
+  }
+}

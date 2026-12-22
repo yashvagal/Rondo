@@ -11,6 +11,8 @@ cards cite `path:line`.
   production within a few minutes. Changes only to `*.md`, `map/*` or `replica/*` do not build.
 - A new file in `migrations/` runs against the live D1 database on the next deploy.
 - There are no GitHub Actions. The repo is public: never commit secrets (see [config](objects/config.md)).
+- Checks before a push: both `tsc` configs, `npm test`, `npx vite build`, and `npm run lint` (Biome 1.9.4,
+  rules in `biome.jsonc`, Dec 22). Lint must stay at 0; a deliberate exception carries a `biome-ignore` with its reason.
 
 ## Names that collide
 

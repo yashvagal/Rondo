@@ -678,7 +678,9 @@ export class Room extends DurableObject<Env> {
     if (!me.admitted) {
       // The lobby can only wait, and leave a short note for the host.
       if (msg.t !== "note") return;
-      this.update(ws, (p) => (p.note = cleanNote(msg.text) || undefined));
+      this.update(ws, (p) => {
+        p.note = cleanNote(msg.text) || undefined;
+      });
       this.broadcastState();
       return;
     }
@@ -687,7 +689,7 @@ export class Room extends DurableObject<Env> {
     switch (msg.t) {
       case "tracks": {
         const t = (msg.tracks || {}) as Person["tracks"];
-        const clean: Person["tracks"] = {};
+        let clean: Person["tracks"] = {};
         for (const k of ["mic", "cam", "screen", "screenAudio"] as const) {
           const v = t[k];
           if (v && typeof v.sessionId === "string" && typeof v.trackName === "string" && v.sessionId.length < 100 && v.trackName.length < 100) {
@@ -695,12 +697,9 @@ export class Room extends DurableObject<Env> {
           }
         }
         const allow = this.allow();
-        if (!isHost && !allow.share) {
-          delete clean.screen;
-          delete clean.screenAudio;
-        }
+        if (!isHost && !allow.share) clean = withoutTracks(clean, "screen", "screenAudio");
         if (!isHost && !allow.unmute) {
-          delete clean.mic;
+          clean = withoutTracks(clean, "mic");
           msg.mic = false;
         }
         const before = me.tracks.mic?.trackName;
@@ -742,7 +741,9 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "hand": {
-        this.update(ws, (p) => (p.hand = msg.up ? Date.now() : 0));
+        this.update(ws, (p) => {
+          p.hand = msg.up ? Date.now() : 0;
+        });
         this.broadcastState();
         return;
       }
@@ -762,7 +763,9 @@ export class Room extends DurableObject<Env> {
       case "stats": {
         const now = Date.now();
         const secs = me.lastStatsAt ? (now - me.lastStatsAt) / 1000 : 30;
-        this.update(ws, (p) => (p.lastStatsAt = now));
+        this.update(ws, (p) => {
+          p.lastStatsAt = now;
+        });
         this.pendingBytes += clampReport(msg.rx, secs);
         await this.scheduleFlush();
         return;
@@ -810,7 +813,7 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "lowerHand": {
-        for (const sock of this.socketsFor(target)) this.update(sock, (p) => (p.hand = 0));
+        for (const sock of this.socketsFor(target)) this.update(sock, lowerHand);
         this.broadcastState();
         return;
       }
@@ -856,7 +859,7 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "lowerAll": {
-        for (const sock of this.ctx.getWebSockets("person")) this.update(sock, (p) => (p.hand = 0));
+        for (const sock of this.ctx.getWebSockets("person")) this.update(sock, lowerHand);
         this.broadcastState();
         return;
       }
@@ -902,15 +905,14 @@ export class Room extends DurableObject<Env> {
           if (!p?.admitted || p.role === "host") continue;
           if (before.unmute && !after.unmute && p.tracks.mic) {
             this.update(sock, (x) => {
-              delete x.tracks.mic;
+              x.tracks = withoutTracks(x.tracks, "mic");
               x.mic = false;
             });
             this.send(sock, { t: "muted", by: me.name });
           }
           if (before.share && !after.share && p.tracks.screen) {
             this.update(sock, (x) => {
-              delete x.tracks.screen;
-              delete x.tracks.screenAudio;
+              x.tracks = withoutTracks(x.tracks, "screen", "screenAudio");
             });
             this.send(sock, { t: "stopShare", by: me.name });
           }
@@ -1219,4 +1221,15 @@ export class Room extends DurableObject<Env> {
     this.captions = [];
     await this.ctx.storage.delete("captions");
   }
+}
+
+const lowerHand = (p: Person) => {
+  p.hand = 0;
+};
+
+// A copy of a person's tracks without the named ones (instead of `delete`, which de-optimises the object).
+function withoutTracks(t: Person["tracks"], ...drop: (keyof Person["tracks"])[]): Person["tracks"] {
+  const out: Person["tracks"] = {};
+  for (const k of Object.keys(t) as (keyof Person["tracks"])[]) if (!drop.includes(k)) out[k] = t[k];
+  return out;
 }

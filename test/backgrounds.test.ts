@@ -27,8 +27,8 @@ describe("backgrounds", () => {
   it("has an SVG for each company and an Unsplash photo for each place", () => {
     for (const p of PICTURES) {
       if (p.group === "brand") {
-        expect(existsSync(`public/backgrounds/${p.id}.svg`)).toBe(true);
-        expect(pictureUrl(p.id)).toBe(`/backgrounds/${p.id}.svg`);
+        expect(existsSync(`src/client/media/brand/${p.id}.svg`)).toBe(true);
+        expect(pictureUrl(p.id)).toMatch(new RegExp(`${p.id}.*\\.svg$`));
       } else {
         expect(p.unsplash).toMatch(/^\d{13}-[0-9a-f]{12}$/);
         expect(pictureUrl(p.id)).toBe(`https://images.unsplash.com/photo-${p.unsplash}?w=1280&h=720&fit=crop&q=78&fm=jpg`);
