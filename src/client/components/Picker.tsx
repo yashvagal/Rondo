@@ -8,14 +8,15 @@ export interface PickerOption {
 
 // An app-styled single-choice list (the browser's own <select> popup can't be themed and overflows narrow
 // panels). Follows the listbox pattern: Enter, Space or the arrows open it; arrows, Home and End move;
-// Enter or Space picks; Escape or Tab closes.
+// Enter or Space picks; Escape or Tab closes. The trigger is a select-only combobox (WAI-ARIA APG), the
+// one pattern where aria-activedescendant is valid, so screen readers announce the option the arrows reach.
 export function Picker({ label, options, value, onChange }: { label: string; options: PickerOption[]; value: string; onChange: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const base = useId();
   const wrap = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLUListElement>(null);
+  const btn = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const selected = Math.max(
     0,
     options.findIndex((o) => o.id === value),
@@ -70,9 +71,10 @@ export function Picker({ label, options, value, onChange }: { label: string; opt
       <span className="picker-label" id={`${base}-l`}>
         {label}
       </span>
-      <button
+      <div
         ref={btn}
-        type="button"
+        role="combobox"
+        tabIndex={0}
         className="picker-btn"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -86,17 +88,19 @@ export function Picker({ label, options, value, onChange }: { label: string; opt
           {current?.label ?? "Default"}
         </span>
         <ChevronDown size={18} aria-hidden="true" />
-      </button>
+      </div>
       {open && (
-        <ul className="picker-list" role="listbox" id={`${base}-list`} aria-labelledby={`${base}-l`} ref={list}>
+        <div className="picker-list" role="listbox" tabIndex={-1} id={`${base}-list`} aria-labelledby={`${base}-l`} ref={list}>
           {options.map((o, i) => (
-            <li
+            // biome-ignore lint/a11y/useKeyWithClickEvents: keys are handled on the combobox, which keeps focus while the list is open
+            <div
               key={o.id || i}
               id={`${base}-${i}`}
               data-i={i}
               role="option"
+              tabIndex={-1}
               aria-selected={i === selected}
-              className={`${i === active ? "active" : ""} ${i === selected ? "selected" : ""}`}
+              className={`picker-opt ${i === active ? "active" : ""} ${i === selected ? "selected" : ""}`}
               onPointerEnter={() => setActive(i)}
               onClick={() => pick(i)}
             >
@@ -104,9 +108,9 @@ export function Picker({ label, options, value, onChange }: { label: string; opt
                 {o.label}
               </span>
               {i === selected && <Check size={16} aria-hidden="true" />}
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );

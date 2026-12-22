@@ -134,7 +134,7 @@ function RemoteTile(props: {
   const tileMenu =
     props.menu && !screen ? (
       <span className="tile-more" ref={ref}>
-        <button className="icon-btn" style={{ background: "var(--overlay)", color: "var(--tile-text)" }} onClick={() => setOpen((m) => !m)} aria-label={`Options for ${p.name}`} aria-expanded={open}>
+        <button type="button" className="icon-btn" style={{ background: "var(--overlay)", color: "var(--tile-text)" }} onClick={() => setOpen((m) => !m)} aria-label={`Options for ${p.name}`} aria-expanded={open}>
           <MoreVertical className="icon" />
         </button>
         {open && <FloatingMenu anchor={ref.current}>{props.menu(close)}</FloatingMenu>}
@@ -207,7 +207,7 @@ function CaptionsDialog({ code, on, send, onClose }: { code: string; on: boolean
         <strong id="cap-title">
           <Captions size={18} aria-hidden="true" /> Live captions with Minuet
         </strong>
-        <button className="icon-btn" onClick={onClose} aria-label="Close live captions">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close live captions">
           <X className="icon" />
         </button>
       </div>
@@ -224,7 +224,7 @@ function CaptionsDialog({ code, on, send, onClose }: { code: string; on: boolean
           <span className="small muted">{link === "" ? "Couldn't make a Minuet link." : "Preparing..."}</span>
         )}
         {tap && (
-          <button
+          <button type="button"
             className="btn"
             onClick={async () => {
               try {
@@ -239,11 +239,11 @@ function CaptionsDialog({ code, on, send, onClose }: { code: string; on: boolean
         )}
         <div className="popover-row">
           {on && (
-            <button className="btn btn-sm btn-outline-danger" onClick={() => (send({ t: "transcript", on: false }), onClose())}>
+            <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => (send({ t: "transcript", on: false }), onClose())}>
               Turn captions off
             </button>
           )}
-          <button className="btn btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
             Close
           </button>
         </div>
@@ -257,7 +257,7 @@ function Ended({ title, reason, startedAt, people, reactions, onRejoin }: { titl
   const head =
     reason === "host" ? "The host ended the meeting" : reason === "usage" ? "Calls are paused for the rest of the month" : reason === "removed" ? "The host removed you from the call" : "You left the meeting";
   return (
-    <div className="center-note">
+    <main className="center-note">
       <div className="end-card">
         <BrandMark className="brand-mark" />
         <h1 style={{ margin: 0, fontSize: 26 }}>{head}</h1>
@@ -279,7 +279,7 @@ function Ended({ title, reason, startedAt, people, reactions, onRejoin }: { titl
           </div>
         )}
         {onRejoin && (
-          <button className="btn btn-primary" onClick={onRejoin}>
+          <button type="button" className="btn btn-primary" onClick={onRejoin}>
             Rejoin
           </button>
         )}
@@ -287,7 +287,7 @@ function Ended({ title, reason, startedAt, people, reactions, onRejoin }: { titl
           Rondo meetings run in the browser. Nothing to install.
         </p>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -321,7 +321,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const pip = usePip(notice);
   const [fullscreen, setFullscreen] = useState(() => typeof document !== "undefined" && !!document.fullscreenElement);
   const [stageRef, box] = useBox<HTMLElement>();
-  const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices && "getDisplayMedia" in navigator.mediaDevices;
+  // A real function check: some phone browsers list getDisplayMedia but can't share a screen from a web page.
+  const canShare = typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getDisplayMedia === "function";
   maxPeople.current = Math.max(maxPeople.current, rs.people.length);
 
   const me = rs.people.find((p) => p.pid === rs.you?.pid);
@@ -388,7 +389,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, local, rs.send]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, local, rs.send]);
 
   useEffect(() => {
     const on = () => setFullscreen(!!document.fullscreenElement);
@@ -407,6 +408,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
 
   // A soft tick for chat from others, only when the chat isn't in front of you.
   const chatCount = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs only when a message arrives; it reads this render's panel and pid, which are current at that moment
   useEffect(() => {
     if (!active) return;
     const before = chatCount.current;
@@ -414,7 +416,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
     if (before === null || rs.chat.length <= before) return;
     const fromOthers = rs.chat.slice(before).some((m) => m.pid !== rs.you?.pid);
     if (fromOthers && chatSound$.value && (panel !== "chat" || document.hidden)) playChime("chat");
-  }, [rs.chat.length, active]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rs.chat.length, active]);
 
   // Stop camera, screen and pushing when the call is over for us.
   const over = left || ["ended", "removed", "denied", "rejected"].includes(rs.phase);
@@ -461,20 +463,20 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
                   ? "This meeting just ended."
                   : "You can't join this meeting right now.";
     return (
-      <div className="center-note">
+      <main className="center-note">
         <div>
           <BrandMark />
           <h1>{msg}</h1>
-          <button className="btn" onClick={() => (clearSeat(seat.code), onLeave())}>
+          <button type="button" className="btn" onClick={() => (clearSeat(seat.code), onLeave())}>
             Back
           </button>
         </div>
-      </div>
+      </main>
     );
   }
   if (rs.phase === "connecting" && !rs.you) {
     return (
-      <div className="center-note">
+      <main className="center-note">
         <div>
           <div className="pulse" aria-hidden="true">
             <i />
@@ -484,12 +486,12 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           </div>
           <h1>Connecting...</h1>
         </div>
-      </div>
+      </main>
     );
   }
   if (rs.phase === "lobby") {
     return (
-      <div className="center-note">
+      <main className="center-note">
         <div className="lobby-wait">
           <div className="pulse" aria-hidden="true">
             <i />
@@ -518,11 +520,11 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
               {noteSent ? "Sent" : "Send"}
             </button>
           </form>
-          <button className="btn" onClick={leave}>
+          <button type="button" className="btn" onClick={leave}>
             Leave
           </button>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -626,10 +628,10 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
               <span id="ask-text" className="grow">
                 {ask} is asking you to unmute.
               </span>
-              <button className="btn btn-sm btn-primary" onClick={toggleMic}>
+              <button type="button" className="btn btn-sm btn-primary" onClick={toggleMic}>
                 <Mic size={16} /> Unmute
               </button>
-              <button className="btn btn-sm btn-ghost" onClick={() => setAsk(null)}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAsk(null)}>
                 Not now
               </button>
             </div>
@@ -658,7 +660,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
                 Everyone can draw
                 <Switch id="board-open" checked={board.open} onChange={(v) => rs.send({ t: "ink", board: true, op: "open", on: v })} label="Let everyone draw on the whiteboard" />
               </span>
-              <button className="btn btn-sm" onClick={() => rs.send({ t: "board", on: false })}>
+              <button type="button" className="btn btn-sm" onClick={() => rs.send({ t: "board", on: false })}>
                 Close
               </button>
             </div>
@@ -671,7 +673,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
                 Others can draw
                 <Switch id="ink-open" checked={!!room?.ink} onChange={(v) => rs.send({ t: "ink", op: "open", on: v })} label="Let others draw on your screen" />
               </span>
-              <button className="btn btn-sm btn-danger" onClick={() => local.screen.stopBroadcasting()}>
+              <button type="button" className="btn btn-sm btn-danger" onClick={() => local.screen.stopBroadcasting()}>
                 Stop presenting
               </button>
             </div>
@@ -703,16 +705,16 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
                 <div className="toast" key={n.key}>
                   <span className="grow">{n.text}</span>
                   {isHost && rs.lobby.length > 0 && n.text.includes("waiting") && (
-                    <button className="btn btn-sm btn-primary" onClick={() => (setPanel("people"), n.dismiss())}>
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => (setPanel("people"), n.dismiss())}>
                       See
                     </button>
                   )}
                   {n.act === "activities" && (
-                    <button className="btn btn-sm btn-primary" onClick={() => (setPanel("activities"), n.dismiss())}>
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => (setPanel("activities"), n.dismiss())}>
                       Vote
                     </button>
                   )}
-                  <button className="icon-btn" onClick={n.dismiss} aria-label="Dismiss">
+                  <button type="button" className="icon-btn" onClick={n.dismiss} aria-label="Dismiss">
                     <X className="icon" />
                   </button>
                 </div>
@@ -810,22 +812,22 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
           <div className="menu react-menu">
             <div className="react-bar">
               {REACTIONS.map((e) => (
-                <button key={e} onClick={() => rs.send({ t: "react", emoji: e })} aria-label={`React ${e}`}>
+                <button type="button" key={e} onClick={() => rs.send({ t: "react", emoji: e })} aria-label={`React ${e}`}>
                   {e}
                 </button>
               ))}
             </div>
-            <button className="show-sm" onClick={() => (rs.send({ t: "hand", up: !handUp }), setMenu(null))}>
+            <button type="button" className="show-sm" onClick={() => (rs.send({ t: "hand", up: !handUp }), setMenu(null))}>
               <Hand size={18} /> {handUp ? "Lower your hand" : "Raise your hand"}
             </button>
           </div>
         )}
         {menu === "leave" && (
           <div className="menu">
-            <button onClick={leave}>
+            <button type="button" onClick={leave}>
               <DoorOpen size={18} /> Leave, others stay
             </button>
-            <button onClick={() => (rs.send({ t: "end" }), setMenu(null))} style={{ color: "var(--danger)" }}>
+            <button type="button" onClick={() => (rs.send({ t: "end" }), setMenu(null))} style={{ color: "var(--danger)" }}>
               <PhoneOff size={18} /> End the meeting for everyone
             </button>
           </div>
@@ -834,33 +836,33 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         {menu === "host" && isHost && room && (
           <div className="menu right" role="group" aria-label="Host controls">
             <div className="menu-label">Host controls</div>
-            <button onClick={() => rs.send({ t: "waiting", on: !room.waiting })} aria-pressed={room.waiting}>
+            <button type="button" onClick={() => rs.send({ t: "waiting", on: !room.waiting })} aria-pressed={room.waiting}>
               <DoorOpen size={18} /> Waiting room <span className="menu-state">{room.waiting ? "On" : "Off"}</span>
             </button>
-            <button onClick={() => rs.send({ t: "lock", on: !room.locked })} aria-pressed={room.locked}>
+            <button type="button" onClick={() => rs.send({ t: "lock", on: !room.locked })} aria-pressed={room.locked}>
               {room.locked ? <LockOpen size={18} /> : <Lock size={18} />} {room.locked ? "Unlock meeting" : "Lock meeting"} <span className="menu-state">{room.locked ? "Locked" : ""}</span>
             </button>
-            <button onClick={() => (rs.send({ t: "rec", on: !room.recording }), setMenu(null))}>
+            <button type="button" onClick={() => (rs.send({ t: "rec", on: !room.recording }), setMenu(null))}>
               <Circle size={18} fill={room.recording ? "currentColor" : "none"} /> {room.recording ? "Stop recording" : "Record audio"}
               <span className="menu-state">{room.recording ? "On" : ""}</span>
             </button>
             {localRec.supported && (!room.localRec || localRec.on) && (
-              <button onClick={() => (localRec.toggle(), setMenu(null))} disabled={localRec.busy}>
+              <button type="button" onClick={() => (localRec.toggle(), setMenu(null))} disabled={localRec.busy}>
                 <MonitorDown size={18} /> {localRec.on ? "Stop and save recording" : "Record to this computer"}
                 <span className="menu-state">{localRec.on ? "On" : ""}</span>
               </button>
             )}
-            <button onClick={() => setMenu("captions")}>
+            <button type="button" onClick={() => setMenu("captions")}>
               <Captions size={18} /> Live captions (Minuet) <span className="menu-state">{room.transcript ? "On" : ""}</span>
             </button>
-            <button onClick={() => (rs.send({ t: "muteAll" }), setMenu(null))} disabled={!rs.people.some((p) => p.mic && p.pid !== selfPid)}>
+            <button type="button" onClick={() => (rs.send({ t: "muteAll" }), setMenu(null))} disabled={!rs.people.some((p) => p.mic && p.pid !== selfPid)}>
               <MicOff size={18} /> Mute everyone else
             </button>
-            <button onClick={() => (rs.send({ t: "lowerAll" }), setMenu(null))} disabled={!rs.people.some((p) => p.hand)}>
+            <button type="button" onClick={() => (rs.send({ t: "lowerAll" }), setMenu(null))} disabled={!rs.people.some((p) => p.hand)}>
               <Hand size={18} /> Lower all hands
             </button>
             {spotlight && (
-              <button onClick={() => (rs.send({ t: "spotlight", pid: null }), setMenu(null))}>
+              <button type="button" onClick={() => (rs.send({ t: "spotlight", pid: null }), setMenu(null))}>
                 <Star size={18} /> Remove the spotlight
               </button>
             )}
@@ -883,44 +885,44 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         )}
         {menu === "more" && (
           <div className="menu" role="group" aria-label="More options">
-            <button onClick={() => setMenu("view")}>
+            <button type="button" onClick={() => setMenu("view")}>
               <LayoutGrid size={18} /> Adjust view <span className="menu-state">{view.mode === "auto" ? "Auto" : view.mode[0].toUpperCase() + view.mode.slice(1)}</span>
             </button>
             {canFullscreen && (
-              <button onClick={() => (toggleFullscreen(), setMenu(null))}>
+              <button type="button" onClick={() => (toggleFullscreen(), setMenu(null))}>
                 {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />} {fullscreen ? "Exit full screen" : "Full screen"}
               </button>
             )}
             {pipSupported() && (
-              <button onClick={() => (pip.win ? pip.close() : void pip.open(), setMenu(null))}>
+              <button type="button" onClick={() => (pip.win ? pip.close() : void pip.open(), setMenu(null))}>
                 <PictureInPicture2 size={18} /> {pip.win ? "Close picture-in-picture" : "Picture-in-picture"}
               </button>
             )}
             {canShare && (isHost || allow.share) && (
-              <button className="show-sm" onClick={() => (toggleShare(), setMenu(null))}>
+              <button type="button" className="show-sm" onClick={() => (toggleShare(), setMenu(null))}>
                 <MonitorUp size={18} /> {sharing ? "Stop presenting" : "Present your screen"}
               </button>
             )}
-            <button className="show-sm" onClick={() => togglePanel("people")}>
+            <button type="button" className="show-sm" onClick={() => togglePanel("people")}>
               <Users size={18} /> People <span className="menu-state">{isHost && rs.lobby.length ? `${rs.lobby.length} waiting` : rs.people.length}</span>
             </button>
-            <button className="show-sm" onClick={() => togglePanel("activities")}>
+            <button type="button" className="show-sm" onClick={() => togglePanel("activities")}>
               <Shapes size={18} /> Activities <span className="menu-state">{pendingPolls(rs.activity) ? "New poll" : rs.activity.timer ? "Timer on" : ""}</span>
             </button>
-            <button className="show-sm" onClick={() => setMenu("info")}>
+            <button type="button" className="show-sm" onClick={() => setMenu("info")}>
               <Info size={18} /> Meeting details
             </button>
             {isHost && (
-              <button className="show-sm" onClick={() => setMenu("host")}>
+              <button type="button" className="show-sm" onClick={() => setMenu("host")}>
                 <ShieldCheck size={18} /> Host controls
               </button>
             )}
             {isHost && (
-              <button onClick={() => (rs.send({ t: "board", on: !board }), setMenu(null))} disabled={!board && !!sharer} title={!board && sharer ? "Stop the screen share first" : undefined}>
+              <button type="button" onClick={() => (rs.send({ t: "board", on: !board }), setMenu(null))} disabled={!board && !!sharer} title={!board && sharer ? "Stop the screen share first" : undefined}>
                 <PenLine size={18} /> {board ? "Close the whiteboard" : "Open a whiteboard"}
               </button>
             )}
-            <button onClick={() => (setPanel("settings"), setMenu(null))}>
+            <button type="button" onClick={() => (setPanel("settings"), setMenu(null))}>
               <Settings size={18} /> Settings
             </button>
           </div>
@@ -938,7 +940,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
 
 function SideBtn(props: { label: string; on: boolean; count?: number; onClick: () => void; children: ReactNode }) {
   return (
-    <button className={`side-btn ${props.on ? "on" : ""}`} onClick={props.onClick} aria-label={props.label} title={props.label} aria-pressed={props.on}>
+    <button type="button" className={`side-btn ${props.on ? "on" : ""}`} onClick={props.onClick} aria-label={props.label} title={props.label} aria-pressed={props.on}>
       {props.children}
       {props.count ? <span className="count">{props.count > 99 ? "99+" : props.count}</span> : null}
     </button>
