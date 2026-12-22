@@ -14,6 +14,7 @@ export function BreakoutTab({ rs, selfPid }: { rs: RoomSocket; selfPid: string }
   const others = people.filter((p) => p.pid !== selfPid).map((p) => p.pid);
   // Keyed on who is here, so a state update (someone unmuting) doesn't reshuffle the rooms.
   const othersKey = [...others].sort().join(",");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `seed` is the Shuffle button: changing it must recompute the split
   const auto = useMemo(() => splitIntoRooms(othersKey ? othersKey.split(",") : [], count), [othersKey, count, seed]);
   const [edits, setEdits] = useState<Record<string, number>>({});
   const [say, setSay] = useState("");
@@ -38,7 +39,7 @@ export function BreakoutTab({ rs, selfPid }: { rs: RoomSocket; selfPid: string }
                 <b>{r.name}</b>
                 <span className="small muted">{r.names.length ? r.names.join(", ") : "Nobody assigned"}</span>
               </div>
-              <button className="btn btn-sm" onClick={() => rs.send({ t: "breakout", op: "visit", code: r.code })}>
+              <button type="button" className="btn btn-sm" onClick={() => rs.send({ t: "breakout", op: "visit", code: r.code })}>
                 <LogIn size={14} /> Join
               </button>
             </div>
@@ -53,7 +54,7 @@ export function BreakoutTab({ rs, selfPid }: { rs: RoomSocket; selfPid: string }
             <Send size={14} />
           </button>
         </form>
-        <button className="btn btn-danger" onClick={() => rs.send({ t: "breakout", op: "close" })}>
+        <button type="button" className="btn btn-danger" onClick={() => rs.send({ t: "breakout", op: "close" })}>
           Close rooms and bring everyone back
         </button>
       </>
@@ -91,7 +92,7 @@ export function BreakoutTab({ rs, selfPid }: { rs: RoomSocket; selfPid: string }
             ))}
           </select>
           <span className="grow" />
-          <button className="btn btn-sm btn-ghost" onClick={() => (setSeed((s) => s + 1), setEdits({}))}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => (setSeed((s) => s + 1), setEdits({}))}>
             <Shuffle size={14} /> Shuffle
           </button>
         </div>
@@ -101,6 +102,7 @@ export function BreakoutTab({ rs, selfPid }: { rs: RoomSocket; selfPid: string }
             <select className="input bo-pick" aria-label={`Room for ${p.name}`} value={seatOf(p.pid)} onChange={(e) => setEdits((x) => ({ ...x, [p.pid]: Number(e.target.value) }))}>
               <option value={-1}>Main room</option>
               {Array.from({ length: count }, (_, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the room number is the option's identity
                 <option key={i} value={i}>
                   {roomName(i)}
                 </option>
@@ -110,7 +112,7 @@ export function BreakoutTab({ rs, selfPid }: { rs: RoomSocket; selfPid: string }
         ))}
       </section>
       <p className="small muted bo-note">Everyone moves at once and comes back when you close the rooms. Polls, the whiteboard and chat stay in the main room.</p>
-      <button className="btn btn-primary" onClick={() => rs.send({ t: "breakout", op: "open", plan: { count, assign: plan } })} disabled={!Object.keys(plan).length}>
+      <button type="button" className="btn btn-primary" onClick={() => rs.send({ t: "breakout", op: "open", plan: { count, assign: plan } })} disabled={!Object.keys(plan).length}>
         <DoorOpen size={16} /> Open {count} rooms
       </button>
     </>
@@ -125,7 +127,7 @@ export function BreakoutPill({ rs }: { rs: RoomSocket }) {
   return (
     <div className="bo-pill" role="status">
       <DoorOpen size={15} aria-hidden="true" /> {here}
-      <button className="btn btn-sm" onClick={() => (rs.leave(), backTo(parent.code))}>
+      <button type="button" className="btn btn-sm" onClick={() => (rs.leave(), backTo(parent.code))}>
         Back to main room
       </button>
     </div>

@@ -18,7 +18,7 @@ export function ThemeToggle() {
   const next: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
   const label = theme === "system" ? "Theme: match device" : theme === "light" ? "Theme: light" : "Theme: dark";
   return (
-    <button className="icon-btn" onClick={() => setTheme(next[theme])} aria-label={`${label}. Change theme`} title={label}>
+    <button type="button" className="icon-btn" onClick={() => setTheme(next[theme])} aria-label={`${label}. Change theme`} title={label}>
       {theme === "system" ? <Monitor className="icon" /> : theme === "light" ? <Sun className="icon" /> : <Moon className="icon" />}
     </button>
   );

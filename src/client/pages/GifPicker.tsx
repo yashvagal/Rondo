@@ -63,7 +63,7 @@ export function GifPicker({ apiKey, onPick, onClose }: { apiKey: string; onPick:
             autoComplete="off"
           />
         </label>
-        <button className="icon-btn" onClick={onClose} aria-label="Close GIFs">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close GIFs">
           <X className="icon" />
         </button>
       </div>
@@ -79,7 +79,7 @@ export function GifPicker({ apiKey, onPick, onClose }: { apiKey: string; onPick:
                 {items
                   .filter((_, i) => i % 2 === col)
                   .map((g) => (
-                    <button key={g.id || g.thumb.url} className="gif-item" onClick={() => onPick(g)} title={g.title} aria-label={`Send ${g.title}`}>
+                    <button type="button" key={g.id || g.thumb.url} className="gif-item" onClick={() => onPick(g)} title={g.title} aria-label={`Send ${g.title}`}>
                       <img src={g.thumb.url} width={g.thumb.w} height={g.thumb.h} alt="" loading="lazy" referrerPolicy="no-referrer" />
                     </button>
                   ))}

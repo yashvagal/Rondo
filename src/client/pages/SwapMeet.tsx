@@ -88,7 +88,7 @@ export function SwapMeet({ admin }: { admin: boolean }) {
 
   if (!open) {
     return (
-      <button className="btn btn-sm swap-open" onClick={load}>
+      <button type="button" className="btn btn-sm swap-open" onClick={load}>
         <Repeat size={14} /> Swap Google Meet for Rondo
       </button>
     );
@@ -100,7 +100,7 @@ export function SwapMeet({ admin }: { admin: boolean }) {
     <section className="swap" aria-labelledby="swap-h">
       <div className="swap-head">
         <h3 id="swap-h">Swap Google Meet for Rondo</h3>
-        <button className="link-btn" onClick={() => setOpen(false)}>
+        <button type="button" className="link-btn" onClick={() => setOpen(false)}>
           Close
         </button>
       </div>
@@ -129,13 +129,13 @@ export function SwapMeet({ admin }: { admin: boolean }) {
       {data && events.length === 0 && <p className="small muted">No upcoming invites of yours with a Meet link.</p>}
       {events.length > 0 && (
         <div className="swap-tools">
-          <button className="link-btn" onClick={() => setPicked(new Set(withGuests.map(key)))}>
+          <button type="button" className="link-btn" onClick={() => setPicked(new Set(withGuests.map(key)))}>
             Pick the {withGuests.length} with guests
           </button>
-          <button className="link-btn" onClick={() => setPicked(new Set(events.map(key)))}>
+          <button type="button" className="link-btn" onClick={() => setPicked(new Set(events.map(key)))}>
             Pick all {events.length}
           </button>
-          <button className="link-btn" onClick={() => setPicked(new Set())}>
+          <button type="button" className="link-btn" onClick={() => setPicked(new Set())}>
             Clear
           </button>
         </div>
@@ -174,7 +174,7 @@ export function SwapMeet({ admin }: { admin: boolean }) {
       {events.length > 0 && (
         <div className="swap-foot">
           <span className="small muted">{okCount ? `${okCount} swapped` : `${picked.size} picked`}</span>
-          <button className="btn btn-sm btn-primary" onClick={swap} disabled={busy || picked.size === 0}>
+          <button type="button" className="btn btn-sm btn-primary" onClick={swap} disabled={busy || picked.size === 0}>
             {busy ? "Swapping..." : `Swap ${picked.size || ""} quietly`}
           </button>
         </div>

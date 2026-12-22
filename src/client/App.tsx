@@ -8,12 +8,12 @@ export function App() {
   if (m) return <Join code={m[2]} asHost={m[1] === "h"} />;
   if (path === "/" || path === "") return <Home />;
   return (
-    <div className="center-note">
+    <main className="center-note">
       <div>
         <Brand href="/" />
         <h1>This page doesn't exist.</h1>
         <p className="muted">If someone sent you a meeting link, open it exactly as they sent it.</p>
       </div>
-    </div>
+    </main>
   );
 }

@@ -110,7 +110,7 @@ function ConnectCalla() {
     return (
       <p className="small muted h-quiet">
         Calla bookings aren't linked yet.{" "}
-        <button
+        <button type="button"
           className="link-btn"
           onClick={() =>
             api<{ url: string; secret: string; events: string[] }>("/api/host/calla/hook")
@@ -131,13 +131,13 @@ function ConnectCalla() {
         <li>In Calla, open Settings, then Developer, then Webhooks, and tap New.</li>
         <li>
           Subscriber URL: <code style={{ wordBreak: "break-all" }}>{hook.url}</code>{" "}
-          <button className="btn btn-sm" onClick={() => copy("url", hook.url)}>
+          <button type="button" className="btn btn-sm" onClick={() => copy("url", hook.url)}>
             {copied === "url" ? <Check size={16} /> : <Copy size={16} />} {copied === "url" ? "Copied" : "Copy"}
           </button>
         </li>
         <li>
           Secret: tap{" "}
-          <button className="btn btn-sm" onClick={() => copy("secret", hook.secret)}>
+          <button type="button" className="btn btn-sm" onClick={() => copy("secret", hook.secret)}>
             {copied === "secret" ? <Check size={16} /> : <KeyRound size={16} />} {copied === "secret" ? "Copied" : "Copy secret"}
           </button>{" "}
           and paste it into Calla's secret box. Keep it to yourself.
@@ -178,7 +178,7 @@ function CairnSetup({ onDone, org }: { onDone: () => void; org: "studiko" | "nig
             ? "Save notes from Nightingale and Curanostics meetings to the Nightingale workspace in Cairn, kept apart from Studiko."
             : "Save notes from your other meetings to the Studiko workspace in Cairn: who came, poll and Q&A results, the pinned message and links from chat."}
         </span>
-        <button className="btn btn-sm" onClick={() => setOpen(true)}>
+        <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}>
           <KeyRound size={16} /> Connect {ws} Cairn
         </button>
       </div>
@@ -248,7 +248,7 @@ function GifSetup({ onDone }: { onDone: () => void }) {
     return (
       <div className="empty" style={{ display: "grid", gap: 10, justifyItems: "center" }}>
         <span>Turn on GIF search in call chat with a free GIPHY key.</span>
-        <button className="btn btn-sm" onClick={() => setOpen(true)}>
+        <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}>
           <KeyRound size={16} /> Add GIPHY key
         </button>
       </div>
@@ -387,7 +387,7 @@ function ConnectCalendar({ me, onDone }: { me: Me | null; onDone: () => void }) 
     return (
       <div className="empty" style={{ display: "grid", gap: 10, justifyItems: "center" }}>
         <span>Show your real calendar here, with a Rondo room one tap away for every meeting.</span>
-        <button className="btn btn-sm" onClick={() => setOpen(true)}>
+        <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}>
           <CalendarDays size={16} /> Connect your calendar
         </button>
       </div>
@@ -461,7 +461,7 @@ function NightingaleCalendar({ ready, onDone }: { ready: boolean; onDone: () => 
     return (
       <p className="small muted h-quiet">
         Nightingale calendar needs its own Google sign-in.{" "}
-        <button className="link-btn" onClick={() => setSetup(true)}>
+        <button type="button" className="link-btn" onClick={() => setSetup(true)}>
           Set it up
         </button>
       </p>
@@ -491,7 +491,7 @@ const shortDate = (t: number) => new Date(t).toLocaleDateString([], { month: "sh
 function CopyLink({ code, icon, label = "Copy link" }: { code: string | (() => Promise<string>); icon?: boolean; label?: string }) {
   const [done, setDone] = useState(false);
   return (
-    <button
+    <button type="button"
       className={icon ? "icon-btn" : "btn btn-sm"}
       onClick={async () => {
         try {
@@ -746,7 +746,7 @@ export function Home() {
         {label}
       </a>
     ) : (
-      <button className={cls} onClick={() => startCal(it.e)}>
+      <button type="button" className={cls} onClick={() => startCal(it.e)}>
         {label}
       </button>
     );
@@ -804,7 +804,7 @@ export function Home() {
             <p>{weekLoading ? "Checking your calendar..." : items.length || feeds?.length || me?.callaLinked ? todayLine(items, now) : "Start a call and send the link. Guests join from any phone or computer, no account needed."}</p>
           </div>
           <div className="h-actions">
-            <button className="btn btn-primary btn-lg" onClick={() => create("instant")} disabled={busy || usage?.state === "halt"}>
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => create("instant")} disabled={busy || usage?.state === "halt"}>
               <Video size={18} /> Start a meeting now
             </button>
             <form className="h-join" onSubmit={onJoin}>
@@ -829,7 +829,7 @@ export function Home() {
                 Join
               </button>
             </form>
-            <button className="btn btn-lg" onClick={laterLink}>
+            <button type="button" className="btn btn-lg" onClick={laterLink}>
               <Link2 size={16} /> Make a link for later
             </button>
           </div>
@@ -897,7 +897,7 @@ export function Home() {
                 {f.lastOkAt && !f.error ? <span className="muted"> · updated {clock(f.lastOkAt)}</span> : null}
               </span>
               {f.google && !f.google.canEdit && <a href={`/api/host/google/start?org=${encodeURIComponent(f.google.org)}`}>Allow edits</a>}
-              <button className="link-btn h-sync-off" onClick={() => disconnectCalendar(f.owner)}>
+              <button type="button" className="link-btn h-sync-off" onClick={() => disconnectCalendar(f.owner)}>
                 Disconnect
               </button>
             </p>
@@ -939,7 +939,7 @@ export function Home() {
             </div>
           ))}
           {weekCount > WEEK_PREVIEW && (
-            <button className="link-btn h-more" onClick={() => setAllWeek((v) => !v)}>
+            <button type="button" className="link-btn h-more" onClick={() => setAllWeek((v) => !v)}>
               {allWeek ? "Show fewer" : `Show all ${weekCount} meetings`}
             </button>
           )}
@@ -1010,14 +1010,14 @@ export function Home() {
                   <a className="btn btn-sm" href={`/h/${r.code}`}>
                     Join
                   </a>
-                  <button className="icon-btn icon-btn-ghost" onClick={() => archive(r.code)} aria-label={`Remove ${r.title} from this list`} title="Remove from list">
+                  <button type="button" className="icon-btn icon-btn-ghost" onClick={() => archive(r.code)} aria-label={`Remove ${r.title} from this list`} title="Remove from list">
                     <Trash2 size={16} />
                   </button>
                 </div>
               </div>
             ))}
             {otherRooms.length > 6 && (
-              <button className="link-btn h-more" onClick={() => setAllRooms((v) => !v)}>
+              <button type="button" className="link-btn h-more" onClick={() => setAllRooms((v) => !v)}>
                 {allRooms ? "Show fewer" : `Show all ${otherRooms.length}`}
               </button>
             )}
@@ -1033,7 +1033,7 @@ export function Home() {
                     ["files", "Files", files.length],
                   ] as const
                 ).map(([id, label, n]) => (
-                  <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="h-tabpanel" className="h-tab" onClick={() => setTab(id)}>
+                  <button type="button" key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="h-tabpanel" className="h-tab" onClick={() => setTab(id)}>
                     {label} {n ? <span className="h-count">{n}</span> : null}
                   </button>
                 ))}
@@ -1073,7 +1073,7 @@ export function Home() {
                             <Download size={16} /> {t.name}
                           </a>
                         ))}
-                      <button className="btn btn-sm btn-ghost" onClick={() => removeRec(r.id)} aria-label={pendingDelete === r.id ? "Tap again to delete for good" : `Delete ${r.title}`}>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => removeRec(r.id)} aria-label={pendingDelete === r.id ? "Tap again to delete for good" : `Delete ${r.title}`}>
                         <Trash2 size={16} /> {pendingDelete === r.id ? "Tap again to delete" : ""}
                       </button>
                     </div>
@@ -1093,7 +1093,7 @@ export function Home() {
                       <a className="btn btn-sm" href={f.url} download={f.name}>
                         <Download size={16} /> Download
                       </a>
-                      <button className="btn btn-sm btn-ghost" onClick={() => removeFile(f.id)} aria-label={pendingDelete === `f-${f.id}` ? "Tap again to delete for good" : `Delete ${f.name}`}>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => removeFile(f.id)} aria-label={pendingDelete === `f-${f.id}` ? "Tap again to delete for good" : `Delete ${f.name}`}>
                         <Trash2 size={16} /> {pendingDelete === `f-${f.id}` ? "Tap again to delete" : ""}
                       </button>
                     </div>

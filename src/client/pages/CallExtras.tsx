@@ -112,11 +112,11 @@ export function MutedNudge({ onUnmute, onClose, canUnmute }: { onUnmute: () => v
       <Mic size={16} aria-hidden="true" />
       <span className="grow">{canUnmute ? "You're muted. Others can't hear you." : "You're muted, and the host has turned off unmuting."}</span>
       {canUnmute && (
-        <button className="btn btn-sm btn-primary" onClick={onUnmute}>
+        <button type="button" className="btn btn-sm btn-primary" onClick={onUnmute}>
           Unmute
         </button>
       )}
-      <button className="btn btn-sm btn-ghost" onClick={onClose}>
+      <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>
         Dismiss
       </button>
       {canUnmute && <span className="nudge-tip">Tip: hold Space to talk</span>}

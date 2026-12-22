@@ -37,6 +37,7 @@ function Marked({ text, words }: { text: string; words: string[] }) {
   return (
     <>
       {out.map((p, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one line never reorder
         <Fragment key={i}>{p.m ? <mark>{p.s}</mark> : p.s}</Fragment>
       ))}
     </>
@@ -95,6 +96,7 @@ export function TranscriptSearch({ when }: { when: (t: number) => string }) {
             </div>
             <ul className="ts-hits">
               {r.hits.map((h, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: one search result's lines, fixed once loaded
                 <li key={i}>
                   <span className="ts-at">{localClock(r.started_at, h.at)}</span> <b>{h.name}</b> <Marked text={h.text} words={words} />
                 </li>
