@@ -113,6 +113,9 @@ export class Room extends DurableObject<Env> {
   private speakerIndex = new Map<string, number>();
   private ink: Ink = { for: null, open: false, strokes: [] };
   private activity: Activity = EMPTY_ACTIVITY;
+  // Screen tracks stopped by a takeover. A late update from the old presenter can still carry one; it is
+  // dropped so the share doesn't bounce back. A new share has a new track name and takes over as usual.
+  private replacedScreens = new Set<string>();
   private boardInk: Stroke[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -703,6 +706,20 @@ export class Room extends DurableObject<Env> {
           msg.mic = false;
         }
         const before = me.tracks.mic?.trackName;
+        if (clean.screen && this.replacedScreens.has(clean.screen.trackName)) clean = withoutTracks(clean, "screen", "screenAudio");
+        // One presenter at a time: a new share takes over from anyone already sharing, who is told who did.
+        if (clean.screen && !me.tracks.screen) {
+          for (const sock of this.ctx.getWebSockets("person")) {
+            const p = (sock.deserializeAttachment() as Attachment | null)?.person;
+            if (!p?.admitted || p.pid === me.pid || !p.tracks.screen) continue;
+            this.replacedScreens.add(p.tracks.screen.trackName);
+            if (this.replacedScreens.size > 50) this.replacedScreens.delete(this.replacedScreens.values().next().value as string);
+            this.update(sock, (x) => {
+              x.tracks = withoutTracks(x.tracks, "screen", "screenAudio");
+            });
+            this.send(sock, { t: "stopShare", by: me.name, takeover: true });
+          }
+        }
         this.update(ws, (p) => {
           p.tracks = clean;
           p.mic = !!msg.mic;

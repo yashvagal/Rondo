@@ -37,8 +37,8 @@ export interface RoomSocket {
   reactionCount: number;
   ink: Stroke[];
   boardInk: Stroke[];
-  // A host asked you to unmute, or turned screen sharing off while you were sharing.
-  hostAsk: { kind: "unmute" | "stopShare"; by: string; at: number } | null;
+  // A host asked you to unmute, turned screen sharing off while you were sharing, or someone took over presenting.
+  hostAsk: { kind: "unmute" | "stopShare" | "takeover"; by: string; at: number } | null;
   activity: ActivityView;
   // Server clock minus this browser's clock, so a timer ends at the same moment for everyone.
   clockSkew: number;
@@ -230,7 +230,7 @@ export function useRoomSocket(seat: Seat): RoomSocket {
             setHostAsk({ kind: "unmute", by: m.by, at: Date.now() });
             break;
           case "stopShare":
-            setHostAsk({ kind: "stopShare", by: m.by, at: Date.now() });
+            setHostAsk({ kind: m.takeover ? "takeover" : "stopShare", by: m.by, at: Date.now() });
             break;
           case "role":
             setYou((y) => (y ? { ...y, role: m.role } : y));

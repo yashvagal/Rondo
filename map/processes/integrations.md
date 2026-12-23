@@ -84,3 +84,6 @@
   "You're presenting to everyone" / "Stop presenting" for the user's own share, and the tile label
   "<name>'s screen" (`src/client/components/Tile.tsx:85`). Renaming those strings or the "· Rondo" title
   suffix breaks Minuet's slide catching (yashvagal/minuet `meeting_speakers.rs`, `parse_rondo_sharing`).
+  Since Dec 23 the Present button reads "Present instead of <name>" while someone else shares (presenting takes
+  over), so only the screen-reader status says "<name> is presenting"; and once a call is over the tab title
+  becomes "Rondo: meeting ended" (no "· Rondo"), so Minuet and other note takers see the call has ended.

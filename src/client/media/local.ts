@@ -98,6 +98,16 @@ function createLocal() {
     stopCamera();
   };
 
+  // The call is over: let go of the microphone and camera completely. The mic is normally kept open between
+  // uses (retainIdleTrack), so the browser still showed it in use after a call and note takers (Granola,
+  // Minuet) kept recording. Saved choices stay as they were; rejoining reloads the page and starts fresh.
+  const endCall = () => {
+    release();
+    muteMic();
+    mic.disableSource();
+    camera.disableSource();
+  };
+
   // Joining swaps the preview for the call in one render: the preview lets go of the camera and mic
   // before the call picks them up, so the camera switched off and on (a black flash and a flicker of the
   // camera light). Holding them for a few seconds covers the handover.
@@ -113,7 +123,7 @@ function createLocal() {
   const selfMirror$ = combineLatest([mirror$, bg$]).pipe(map(([m, b]) => m && (b === "none" || b === "blur")));
   const selfMirror = () => mirror$.value && (bg$.value === "none" || bg$.value === "blur");
 
-  return { mic, camera, screen, bg$, selfMirror$, selfMirror, noise$, micWant$, camWant$, muteMic, release, holdForHandover };
+  return { mic, camera, screen, bg$, selfMirror$, selfMirror, noise$, micWant$, camWant$, muteMic, release, endCall, holdForHandover };
 }
 
 let local: Local | null = null;

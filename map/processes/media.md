@@ -43,6 +43,13 @@
   (it floats in a corner). Saved as `rondo-view` (`callPrefs.ts`, `view$`). A shared screen fills the stage height
   with people in a strip on the right (below it when narrow). The active speaker comes from everyone's audio
   levels (`useActiveSpeaker` in `src/client/components/useAudioLevel.ts`).
+- Ending a call (Dec 23): `local.endCall()` (`src/client/media/local.ts`) lets go of the mic (normally kept open,
+  `retainIdleTrack`) and camera, and picture-in-picture closes and stops reopening on tab switches (`usePip(..., live)`),
+  however the call ends; before, the mic stayed open and note takers (Granola, Minuet) kept recording.
+- Presenting (Dec 23): one presenter at a time. Presenting while someone shares takes over: the Room strips the old
+  presenter's screen tracks and sends them `stopShare` with `takeover` (`src/worker/room.ts`, tracks case);
+  `replacedScreens` drops a late update that still carries the old screen. A shared screen sits in an absolutely
+  positioned box (`.main.is-screen .is-main`), so a tall phone screen fits instead of showing its top half.
 - Picture-in-picture (`src/client/pages/Pip.tsx`): Chrome and Edge open a Document Picture-in-Picture window with
   the speaker or screen, your view, the last caption and mic, camera, hand and leave; React renders it through a
   portal. It reuses video already pulled for the stage (`stageVideo$` in `Tile.tsx`) instead of pulling again.

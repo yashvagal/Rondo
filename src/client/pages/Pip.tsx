@@ -47,7 +47,8 @@ function stageVideoEl(): HTMLVideoElement | null {
   return playing(document.querySelector(".stage .is-main video")) ?? playing(document.querySelector(".stage .tile:not(.you) video")) ?? playing(document.querySelector(".stage video"));
 }
 
-export function usePip(onNotice: (text: string) => void) {
+// `live` is false once the call is over: the window closes and Chrome stops opening it on a tab switch.
+export function usePip(onNotice: (text: string) => void, live = true) {
   const [win, setWin] = useState<Window | null>(null);
 
   const open = useCallback(async () => {
@@ -70,10 +71,14 @@ export function usePip(onNotice: (text: string) => void) {
     }
   }, [onNotice]);
 
-  const close = useCallback(() => setWin((w) => (w?.close(), null)), []);
+  const close = useCallback(() => {
+    setWin((w) => (w?.close(), null));
+    if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => undefined);
+  }, []);
 
   // Chrome can open it by itself when you switch to another tab during a call.
   useEffect(() => {
+    if (!live) return close();
     if (!docPip() || !("mediaSession" in navigator)) return;
     try {
       navigator.mediaSession.setActionHandler("enterpictureinpicture" as MediaSessionAction, () => void open());
@@ -85,7 +90,7 @@ export function usePip(onNotice: (text: string) => void) {
         navigator.mediaSession.setActionHandler("enterpictureinpicture" as MediaSessionAction, null);
       } catch {}
     };
-  }, [open]);
+  }, [open, live, close]);
 
   useEffect(() => () => win?.close(), [win]);
   return { win, open, close };
