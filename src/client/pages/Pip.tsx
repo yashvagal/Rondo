@@ -1,7 +1,7 @@
 // Picture-in-picture: a small always-on-top window with the speaker, your own view, captions and the main
 // buttons. Chrome and Edge get the full mini call (Document Picture-in-Picture); other browsers float the
 // main video only.
-import { Hand, Mic, MicOff, PhoneOff, Video, VideoOff } from "lucide-react";
+import { Hand, Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Avatar, VideoEl, stageVideo$ } from "../components/Tile";
 import type { Local } from "../media/local";
@@ -105,6 +105,8 @@ export function PipView(props: {
   handUp: boolean;
   onHand: () => void;
   onLeave: () => void;
+  // Present from the mini window too; left out when this person may not share or the browser can't.
+  share?: { sharing: boolean; sharer?: string; onToggle: () => void };
 }) {
   const { local } = props;
   const videos = useObs(stageVideo$, stageVideo$.value);
@@ -124,7 +126,7 @@ export function PipView(props: {
         {mainPerson && !mainIsSelf ? (
           <div className="tile fill">
             {showMain && mainVideo ? <VideoEl track={mainVideo} contain={props.main?.kind === "screen"} /> : <div className="tile-avatar"><Avatar name={mainPerson.name} seed={mainPerson.pid} /></div>}
-            <span className="tile-name">{props.main?.kind === "screen" ? `${mainPerson.name}'s screen` : mainPerson.name}</span>
+            <span className="tile-name">{props.main?.kind === "screen" ? (mainPerson.pid === props.selfPid ? "Your screen" : `${mainPerson.name}'s screen`) : mainPerson.name}</span>
           </div>
         ) : (
           <div className="pip-alone small">You're the only one here</div>
@@ -150,6 +152,18 @@ export function PipView(props: {
         <button type="button" className={`ctl ${props.handUp ? "on" : ""}`} onClick={props.onHand} aria-label={props.handUp ? "Lower your hand" : "Raise your hand"} aria-pressed={props.handUp}>
           <Hand className="icon" />
         </button>
+        {props.share && (
+          <button
+            type="button"
+            className={`ctl ${props.share.sharing ? "on" : ""}`}
+            onClick={props.share.onToggle}
+            aria-label={props.share.sharing ? "Stop presenting" : props.share.sharer ? `Present instead of ${props.share.sharer}` : "Present your screen"}
+            title={props.share.sharing ? "Stop presenting" : props.share.sharer ? `Present instead of ${props.share.sharer}` : "Present your screen"}
+            aria-pressed={props.share.sharing}
+          >
+            <MonitorUp className="icon" />
+          </button>
+        )}
         <button type="button" className="ctl leave" onClick={props.onLeave} aria-label="Leave the call">
           <PhoneOff className="icon" />
         </button>

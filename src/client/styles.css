@@ -223,9 +223,15 @@ a { color: var(--accent-ink); }
   padding: 4px 4px 4px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 14px; font-weight: 600; white-space: nowrap; max-width: calc(100% - 24px);
 }
 .present-pill svg { color: var(--accent-ink); flex: none; }
-/* On a phone the presenting bar wraps onto two lines instead of running off the screen. */
-@media (max-width: 600px) {
-  .present-pill { flex-wrap: wrap; justify-content: center; row-gap: 6px; white-space: normal; border-radius: 18px; padding: 8px 10px; font-size: 13px; width: max-content; text-align: center; }
+/* Tablets in portrait and phones: a compact bar at the bottom of the stage, clear of the drawing tools at the top.
+   The words stay for screen readers (and Minuet, which reads them). */
+@media (max-width: 900px) {
+  .present-pill { top: auto; bottom: 40px; font-size: 13px; }
+  .present-pill .pill-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+/* Phones: people sit in a strip under the stage, so the bar goes just below the drawing tools instead. */
+@media (max-width: 700px) {
+  .present-pill { top: 58px; bottom: auto; }
 }
 .tile {
   position: relative; border-radius: var(--radius); overflow: hidden; background: var(--tile);

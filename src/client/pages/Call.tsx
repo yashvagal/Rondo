@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { filter, merge, take, takeUntil, timer } from "rxjs";
 import { type Seat, api, clearSeat } from "../api";
 import { unlockAudio, useRemoteAudio } from "../components/AudioOut";
 import { BrandMark } from "../components/Brand";
@@ -591,7 +592,27 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const openDm = (p: PersonView) => (setDmTo(p), setPanel("chat"), setMenu(null));
   const setAllow = (patch: Partial<Allow>) => rs.send({ t: "allow", allow: { ...allow, ...patch } });
   // Presenting while someone else shares takes over, like Google Meet: the room stops their share and tells them.
-  const toggleShare = () => (sharing ? local.screen.stopBroadcasting() : local.screen.startBroadcasting());
+  // A cancelled or refused screen picker switches the share source off, after which Present did nothing;
+  // switch it back on first.
+  const toggleShare = () => {
+    if (sharing) return local.screen.stopBroadcasting();
+    local.screen.enableSource();
+    local.screen.startBroadcasting();
+  };
+  // From the picture-in-picture window: if the browser won't start a share from there (the source switches
+  // itself off before any screen arrives), say where it works.
+  const toggleShareFromPip = () => {
+    const was = sharing;
+    toggleShare();
+    if (was) return;
+    local.screen.isSourceEnabled$
+      .pipe(
+        filter((on) => !on),
+        take(1),
+        takeUntil(merge(local.screen.video.isBroadcasting$.pipe(filter(Boolean)), timer(120_000))),
+      )
+      .subscribe(() => notice("Presenting didn't start from the mini window. If you didn't cancel it, use Present in the call window."));
+  };
   const toggleFullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined);
   const canFullscreen = typeof document !== "undefined" && !!document.fullscreenEnabled;
 
@@ -679,7 +700,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
 
           {sharing && (
             <div className="present-pill" role="status">
-              <MonitorUp size={16} aria-hidden="true" /> You're presenting to everyone
+              <MonitorUp size={16} aria-hidden="true" /> <span className="pill-text">You're presenting to everyone</span>
               <span className="pill-switch">
                 Others can draw
                 <Switch id="ink-open" checked={!!room?.ink} onChange={(v) => rs.send({ t: "ink", op: "open", on: v })} label="Let others draw on your screen" />
@@ -942,7 +963,17 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
 
       {pip.win &&
         createPortal(
-          <PipView main={pipMain} people={rs.people} selfPid={selfPid ?? ""} local={local} captions={rs.captions} handUp={handUp} onHand={() => rs.send({ t: "hand", up: !handUp })} onLeave={() => (isHost ? (pip.close(), setMenu("leave")) : leave())} />,
+          <PipView
+            main={pipMain}
+            people={rs.people}
+            selfPid={selfPid ?? ""}
+            local={local}
+            captions={rs.captions}
+            handUp={handUp}
+            onHand={() => rs.send({ t: "hand", up: !handUp })}
+            onLeave={() => (isHost ? (pip.close(), setMenu("leave")) : leave())}
+            share={canShare && (isHost || allow.share) ? { sharing, sharer: sharer && sharer.pid !== selfPid ? sharer.name : undefined, onToggle: toggleShareFromPip } : undefined}
+          />,
           pip.win.document.body,
         )}
     </div>

@@ -54,6 +54,12 @@
   the speaker or screen, your view, the last caption and mic, camera, hand and leave; React renders it through a
   portal. It reuses video already pulled for the stage (`stageVideo$` in `Tile.tsx`) instead of pulling again.
   Other browsers float the main video. Chrome may open it when you switch tabs (`enterpictureinpicture`).
+  Since Dec 23 the mini window has Present too (anyone allowed to share; `share` prop, `toggleShareFromPip` in
+  `Call.tsx`), with "Present instead of <name>" while someone else shares. If the browser won't start a share from
+  there, the call window says to use Present there. Presenting re-enables the share source first, since a cancelled
+  picker switched it off and Present then did nothing. Tablets: below 900px the presenting bar is compact (words kept
+  for screen readers and Minuet) and sits at the bottom of the stage; below 700px just under the drawing tools.
+  Safari on iPad and iPhone offers no screen sharing to websites, so Present is hidden there.
 - Drawing on a shared screen (Dec 18): `src/client/pages/Ink.tsx` puts a canvas over the screen when it is the
   main item (not in Tiles mode) with a Draw button and a tool bar (pen, highlighter, arrow, box, text, laser,
   eraser, colours, undo, clear, Save image as PNG on the device). Drawing math in `src/client/room/ink.ts`
