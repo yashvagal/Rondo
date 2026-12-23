@@ -78,3 +78,9 @@
   binary frames `[speaker index u16 LE][PCM s16le]` plus JSON `{t:"speakers"}`; Minuet sends back
   `{t:"caption", pid|index, text, final}` (`onTapMessage`, line 727). Adapter audio is billed egress
   (about 690 MB per speaker-hour at the SFU) and only runs while a tap is connected and captions are on.
+- **Minuet screen catcher:** Minuet (Windows) watches browser windows whose title has "· Rondo" and reads
+  the call screen's accessibility labels: "<name> is presenting" (a screen-reader-only status in
+  `src/client/pages/Call.tsx`, there at every width because the Present button hides under 860px),
+  "You're presenting to everyone" / "Stop presenting" for the user's own share, and the tile label
+  "<name>'s screen" (`src/client/components/Tile.tsx:85`). Renaming those strings or the "· Rondo" title
+  suffix breaks Minuet's slide catching (yashvagal/minuet `meeting_speakers.rs`, `parse_rondo_sharing`).

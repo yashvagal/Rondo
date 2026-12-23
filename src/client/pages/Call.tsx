@@ -663,6 +663,14 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             </div>
           )}
 
+          {/* Who is presenting, at every width (the Present button that says it is hidden on narrow screens):
+              read by screen readers and by Minuet, which catches the shared slides into its meeting notes. */}
+          {!sharing && sharer && (
+            <span className="sr-only" role="status">
+              {sharer.name} is presenting
+            </span>
+          )}
+
           {sharing && (
             <div className="present-pill" role="status">
               <MonitorUp size={16} aria-hidden="true" /> You're presenting to everyone
