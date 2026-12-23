@@ -208,7 +208,10 @@ a { color: var(--accent-ink); }
 .stage.layout-focus { grid-template-columns: minmax(0, 1fr) 212px; }
 .stage.layout-focus.narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
 .main { display: grid; place-items: center; min-height: 0; min-width: 0; }
-.main.is-screen .is-main { width: 100%; height: 100%; }
+/* A shared screen or the whiteboard fills the stage and never grows past it: a tall phone screen used to push
+   the box to the video's own height (2,600px on a laptop) so only its top half showed. */
+.main.is-screen { position: relative; align-self: stretch; justify-self: stretch; }
+.main.is-screen .is-main { position: absolute; inset: 0; width: auto; height: auto; }
 .strip { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; justify-content: safe center; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .strip .tile { width: 100%; flex: none; }
 .narrow .strip { flex-direction: row; overflow-x: auto; overflow-y: hidden; justify-content: safe center; padding-bottom: 2px; }
@@ -220,6 +223,10 @@ a { color: var(--accent-ink); }
   padding: 4px 4px 4px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 14px; font-weight: 600; white-space: nowrap; max-width: calc(100% - 24px);
 }
 .present-pill svg { color: var(--accent-ink); flex: none; }
+/* On a phone the presenting bar wraps onto two lines instead of running off the screen. */
+@media (max-width: 600px) {
+  .present-pill { flex-wrap: wrap; justify-content: center; row-gap: 6px; white-space: normal; border-radius: 18px; padding: 8px 10px; font-size: 13px; width: max-content; text-align: center; }
+}
 .tile {
   position: relative; border-radius: var(--radius); overflow: hidden; background: var(--tile);
   aspect-ratio: 16 / 10; min-width: 0; min-height: 0; isolation: isolate;

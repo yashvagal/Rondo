@@ -297,6 +297,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const rs = useRoomSocket(seat);
   const [left, setLeft] = useState(false);
   const active = rs.phase === "in" && !left;
+  // Over for us: we left, the host ended it, or we were removed or turned away.
+  const over = left || ["ended", "removed", "denied", "rejected"].includes(rs.phase);
   const notice = useCallback((text: string) => setLocalNotices((n) => [...n.slice(-2), text]), []);
   const [localNotices, setLocalNotices] = useState<string[]>([]);
   const call = useCall({ mediaToken: rs.mediaToken, active, local, send: rs.send, rec: rs.rec, onNotice: notice });
@@ -318,7 +320,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const view = useObs(view$, view$.value);
   const selfMicTrack = useObs(local.mic.localMonitorTrack$, null as MediaStreamTrack | null);
   const speaker = useActiveSpeaker(active ? { ...remoteAudio, ...(rs.you && micOn ? { [rs.you.pid]: selfMicTrack } : {}) } : {});
-  const pip = usePip(notice);
+  const pip = usePip(notice, !over);
   const [fullscreen, setFullscreen] = useState(() => typeof document !== "undefined" && !!document.fullscreenElement);
   const [stageRef, box] = useBox<HTMLElement>();
   // A real function check: some phone browsers list getDisplayMedia but can't share a screen from a web page.
@@ -346,7 +348,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
     if (rs.hostAsk.kind === "unmute") setAsk(rs.hostAsk.by);
     else {
       local.screen.stopBroadcasting();
-      notice(`${rs.hostAsk.by} turned off screen sharing for everyone, so your share stopped.`);
+      notice(rs.hostAsk.kind === "takeover" ? `${rs.hostAsk.by} started presenting, so your share stopped.` : `${rs.hostAsk.by} turned off screen sharing for everyone, so your share stopped.`);
     }
   }, [rs.hostAsk, local, notice]);
 
@@ -357,9 +359,11 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
     }
   }, [rs.mutedBy, local, notice]);
 
+  // The "· Rondo" ending is how Minuet finds a call window, so a finished call drops it: note takers then see
+  // the call is over instead of recording an empty page.
   useEffect(() => {
-    document.title = `${rs.lobby.length && isHost ? `(${rs.lobby.length}) ` : ""}${rs.room?.title ?? seat.title} · Rondo`;
-  }, [rs.lobby.length, isHost, rs.room?.title, seat.title]);
+    document.title = over ? "Rondo: meeting ended" : `${rs.lobby.length && isHost ? `(${rs.lobby.length}) ` : ""}${rs.room?.title ?? seat.title} · Rondo`;
+  }, [over, rs.lobby.length, isHost, rs.room?.title, seat.title]);
 
   // Keyboard shortcuts while in the call. Ctrl/Cmd+D and +E match Google Meet, so habits carry over.
   const keys = useRef({ handUp, panel, menu });
@@ -418,14 +422,15 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
     if (fromOthers && chatSound$.value && (panel !== "chat" || document.hidden)) playChime("chat");
   }, [rs.chat.length, active]);
 
-  // Stop camera, screen and pushing when the call is over for us.
-  const over = left || ["ended", "removed", "denied", "rejected"].includes(rs.phase);
+  // Picture-in-picture closes however the call ends (you left, the host ended it, you were removed), and the
+  // mic and camera are let go, so nothing on the computer still looks like a call in progress.
   useEffect(() => {
     if (!over) return;
-    local.release();
+    local.endCall();
+    pip.close();
     rs.leave();
     clearSeat(seat.code);
-  }, [over, local, seat.code, rs.leave]);
+  }, [over, local, seat.code, rs.leave, pip.close]);
 
   const leave = () => {
     setLeft(true);
@@ -585,7 +590,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const togglePanel = (k: PanelKind) => (setPanel((p) => (p === k ? null : k)), setMenu(null));
   const openDm = (p: PersonView) => (setDmTo(p), setPanel("chat"), setMenu(null));
   const setAllow = (patch: Partial<Allow>) => rs.send({ t: "allow", allow: { ...allow, ...patch } });
-  const toggleShare = () => (sharing ? local.screen.stopBroadcasting() : !sharer && local.screen.startBroadcasting());
+  // Presenting while someone else shares takes over, like Google Meet: the room stops their share and tells them.
+  const toggleShare = () => (sharing ? local.screen.stopBroadcasting() : local.screen.startBroadcasting());
   const toggleFullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined);
   const canFullscreen = typeof document !== "undefined" && !!document.fullscreenEnabled;
 
@@ -663,7 +669,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             </div>
           )}
 
-          {/* Who is presenting, at every width (the Present button that says it is hidden on narrow screens):
+          {/* Who is presenting, at every width (the Present button offers "Present instead of <name>" and hides on narrow screens):
               read by screen readers and by Minuet, which catches the shared slides into its meeting notes. */}
           {!sharing && sharer && (
             <span className="sr-only" role="status">
@@ -761,7 +767,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             {camOn ? <Video className="icon" /> : <VideoOff className="icon" />}
           </SplitCtl>
           {canShare && (isHost || allow.share) && (
-            <Ctl className="hide-sm" label={sharing ? "Stop presenting" : sharer ? `${sharer.name} is presenting` : "Present your screen"} state={sharing ? "on" : undefined} pressed={sharing} onClick={toggleShare}>
+            <Ctl className="hide-sm" label={sharing ? "Stop presenting" : sharer ? `Present instead of ${sharer.name}` : "Present your screen"} state={sharing ? "on" : undefined} pressed={sharing} onClick={toggleShare}>
               <MonitorUp className="icon" />
             </Ctl>
           )}
@@ -905,7 +911,7 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             )}
             {canShare && (isHost || allow.share) && (
               <button type="button" className="show-sm" onClick={() => (toggleShare(), setMenu(null))}>
-                <MonitorUp size={18} /> {sharing ? "Stop presenting" : "Present your screen"}
+                <MonitorUp size={18} /> {sharing ? "Stop presenting" : sharer ? `Present instead of ${sharer.name}` : "Present your screen"}
               </button>
             )}
             <button type="button" className="show-sm" onClick={() => togglePanel("people")}>
