@@ -74,7 +74,9 @@ export function NoiseToggle() {
   );
 }
 
-function Preview() {
+// Also shown in the waiting room: watching the camera and mic keeps them running while a guest waits, so being
+// let in doesn't restart them cold (a slow camera restart left guests with no video or sound until they rejoined).
+export function Preview() {
   const local = getLocal();
   const camOn = useObs(local.camera.isBroadcasting$, false);
   const micOn = useObs(local.mic.isBroadcasting$, false);

@@ -51,7 +51,7 @@ import { MutedNudge, SignalIcon, TalkTime, useMutedNudge, usePushToTalk } from "
 import { ChatPane, MOD, type PanelKind, PanelShell, SettingsPane } from "./CallPanels";
 import { InkLayer } from "./Ink";
 import { useLocalRecording } from "./LocalRec";
-import { Switch, useObs } from "./Join";
+import { Preview, Switch, useObs } from "./Join";
 import { PeoplePane, PersonMenu, useOutside } from "./PeoplePane";
 import { PipView, pipSupported, usePip } from "./Pip";
 import type { PartyTracks } from "partytracks/client";
@@ -493,11 +493,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
     return (
       <main className="center-note">
         <div className="lobby-wait">
-          <div className="pulse" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <b />
+          <div className="lobby-preview">
+            <Preview />
           </div>
           <h1>{rs.lobbyInfo?.hostHere ? "The host will let you in soon" : "Waiting for the host to join"}</h1>
           <p className="muted" style={{ margin: 0 }}>

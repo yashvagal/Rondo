@@ -15,6 +15,9 @@
   `rondo-camOn`) follow only clicks (`src/client/media/local.ts`, `remember`); leaving and host mute use
   `release()` and `muteMic()`, which don't save. Joining holds the camera and mic for 4 seconds
   (`holdForHandover`) so the camera doesn't restart between the join screen and the call.
+  The waiting room (Dec 23) shows the same preview (`Preview` from `Join.tsx` in `Call.tsx`'s lobby screen), which
+  keeps the camera and mic running while a guest waits; before, they stopped after the 4-second hold and restarted
+  cold when the guest was let in, and guests had no video or sound until they rejoined.
 - Blur (MediaPipe) and noise suppression (RNNoise) run in the browser (`src/client/media/`).
 - Noise filter guards (Dec 18): `wakeAudio` (`src/client/media/wake.ts`) resumes a suspended or interrupted
   AudioContext on the next tap. Apple WebKit (every iOS/iPadOS browser and Mac Safari) skips RNNoise and keeps the
