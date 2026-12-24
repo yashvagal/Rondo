@@ -10,7 +10,7 @@
 | `CF_ANALYTICS_TOKEN` | Account Analytics Read only; makes the usage meter exact (GraphQL Realtime egress) | API, Dec 9: account token "Rondo usage meter (read only)" (id 0b98977a...), never shown |
 | `CAIRN_API_KEY` | optional, Cairn Studiko workspace token (read and write); overrides the token pasted on the home page (D1 `settings` `cairn_key`, sealed) | not set; Yash pastes the token on the home page instead |
 
-`HOST_EMAILS`: exact addresses are admins (Yash's four); `@domain` entries let everyone at that domain host
+`HOST_EMAILS`: exact addresses are admins (all of Yash's own: his four personal and work addresses plus yash@studiko.app and the product Gmail accounts, Dec 24; curanostics@gmail.com counts as Curanostics, `PRIVATE_EMAILS` in hosts.ts); `@domain` entries let everyone at that domain host
 their own meetings (`@nightingalesolution.com` since Dec 9). Parsed in `src/worker/hosts.ts`; an empty list
 lets nobody host. The Access policy "Rondo hosts - Yash" must match (it includes the same domain).
 `CAIRN_URL`, `CAIRN_MEETINGS_DB` (Studiko workspace) and `CAIRN_MEETINGS_DB_NIGHTINGALE` (Nightingale

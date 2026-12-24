@@ -37,7 +37,7 @@
     "ACCESS_TEAM_DOMAIN": "jolly-art-4695.cloudflareaccess.com",
     "ACCESS_AUD": "8d5f2f98d75f840b480d740ce3770e59d2afb83f18ed3c9e7c5e797cdbf05432",
     // Exact addresses are admins (Yash); "@domain" lets everyone at that domain host their own meetings.
-    "HOST_EMAILS": "yashvagal@gmail.com,yash.vagal@gmail.com,yash@nightingalesolution.com,yash@curanostics.health,@nightingalesolution.com",
+    "HOST_EMAILS": "yashvagal@gmail.com,yash.vagal@gmail.com,yash@nightingalesolution.com,yash@curanostics.health,yash@studiko.app,studiupapp@gmail.com,quackcodedev@gmail.com,gethelixwealth@gmail.com,studikosupport@gmail.com,curanostics@gmail.com,@nightingalesolution.com",
     // Cairn meeting log: "Rondo meetings" database in the Studiko workspace. The token is the CAIRN_API_KEY secret.
     "CAIRN_URL": "https://cairn.studiko.app",
     "CAIRN_MEETINGS_DB": "e0bdf1d1-8c3e-48c0-9e2c-c3b177aae9ff",

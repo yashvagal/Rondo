@@ -32,7 +32,7 @@ export function isAdmin(list: HostList, email: string): boolean {
 }
 
 // Addresses whose rooms a host sees on their home page: all admin addresses for an admin (Yash signs in
-// with any of four), otherwise just their own.
+// with any of his own addresses and sees the same rooms), otherwise just their own.
 export function ownersFor(list: HostList, email: string): string[] {
   const e = email.trim().toLowerCase();
   return isAdmin(list, e) ? list.emails : [e];
@@ -42,8 +42,11 @@ export function ownersFor(list: HostList, email: string): string[] {
 // (never Studiko, whose meeting titles can name study partners), and their rooms offer only the Nightingale
 // background (see cairn.ts and the brand route in index.ts).
 const PRIVATE_DOMAINS = ["nightingalesolution.com", "curanostics.health"];
+// Curanostics' own Gmail account counts as Curanostics too.
+const PRIVATE_EMAILS = ["curanostics@gmail.com"];
 
 export function isPrivateOwner(email: string | null | undefined): boolean {
   if (!email || !email.includes("@")) return false;
-  return PRIVATE_DOMAINS.includes(domainOf(email.toLowerCase()));
+  const e = email.trim().toLowerCase();
+  return PRIVATE_DOMAINS.includes(domainOf(e)) || PRIVATE_EMAILS.includes(e);
 }

@@ -33,6 +33,17 @@ describe("hosts", () => {
     expect(isPrivateOwner("yash@curanostics.health")).toBe(true);
     expect(isPrivateOwner("yashvagal@gmail.com")).toBe(false);
     expect(isPrivateOwner(null)).toBe(false);
+    expect(isPrivateOwner("Curanostics@gmail.com")).toBe(true);
+    expect(isPrivateOwner("studiupapp@gmail.com")).toBe(false);
+  });
+  it("makes every address in the live host list an admin", async () => {
+    const { readFileSync } = await import("node:fs");
+    const raw = /"HOST_EMAILS":\s*"([^"]+)"/.exec(readFileSync("wrangler.jsonc", "utf8"))?.[1] ?? "";
+    const list = parseHosts(raw);
+    for (const e of ["yashvagal@gmail.com", "yash.vagal@gmail.com", "yash@nightingalesolution.com", "yash@curanostics.health", "yash@studiko.app", "studiupapp@gmail.com", "quackcodedev@gmail.com", "gethelixwealth@gmail.com", "studikosupport@gmail.com", "curanostics@gmail.com"])
+      expect(isAdmin(list, e)).toBe(true);
+    expect(isAdmin(list, "someone@nightingalesolution.com")).toBe(false);
+    expect(isHost(list, "someone@nightingalesolution.com")).toBe(true);
   });
 });
 

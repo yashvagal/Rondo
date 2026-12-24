@@ -9,7 +9,7 @@
    (`canHostHere`, `src/worker/index.ts:114`); if so the page moves to `/h/<code>`. Guests see only "Ask to
    join" (no host sign-in link since Dec 10; Calla emails give organizers their own `/h/` link). The same
    answer carries `brand` (Dec 22), so guests are offered the room's company background just like hosts.
-   Admins (Yash's four addresses) host every room. Since Dec 22 a calendar invite that already carries a Rondo link
+   Admins (all of Yash's own addresses, see objects/config.md) host every room. Since Dec 22 a calendar invite that already carries a Rondo link
    opens that room from the home page (`POST /api/host/calendar/room` with `code`: host if allowed, else the guest
    link), and admins see teammates' rooms on their calendar this week under "From your teammates" (`relatedRooms`
    in `src/worker/index.ts`, `relatedFrom` in `src/worker/cleanup.ts`).
