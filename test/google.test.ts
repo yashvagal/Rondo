@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
 const { authUrl, cleanClient, cleanOrg, emailFromIdToken, makeState, mapGoogleEvents, parseLink, readState, GOOGLE_SCOPE, GOOGLE_EDIT_SCOPE, GOOGLE_PREFIX } = await import("../src/worker/google");
-const { pickAuto, pickSwappable, roomEventId, withRondoLine } = await import("../src/worker/gswap");
+const { pickAuto, pickRestorable, pickSwappable, roomEventId, withRondoLine, withoutRondoLine } = await import("../src/worker/gswap");
 
 const SECRET = "test-secret-0123456789";
 const ID = "123456789012-abcdefghijklmnop0123456789.apps.googleusercontent.com";
@@ -138,5 +138,32 @@ describe("swap Meet for Rondo", () => {
     expect(withRondoLine("Agenda", url)).toBe(`Join on Rondo: ${url}\n\nAgenda`);
     expect(withRondoLine(`Join on Rondo: ${url}`, url)).toBe(`Join on Rondo: ${url}`);
     expect(withRondoLine(undefined, url)).toBe(`Join on Rondo: ${url}`);
+  });
+});
+
+describe("back to Google Meet", () => {
+  const PUB = "https://rondo.studiko.app";
+  const url = `${PUB}/r/abc-def-ghk`;
+  it("takes out exactly the line the swap added", () => {
+    expect(withoutRondoLine(withRondoLine("Agenda: budget", url), PUB)).toBe("Agenda: budget");
+    expect(withoutRondoLine(withRondoLine("", url), PUB)).toBe("");
+    expect(withoutRondoLine(`Notes\nSee ${url} too`, PUB)).toBe(`Notes\nSee ${url} too`);
+    expect(withoutRondoLine("Join on Rondo: https://example.com/r/abc-def-ghk", PUB)).toBe("Join on Rondo: https://example.com/r/abc-def-ghk");
+  });
+  it("picks only our own upcoming invites that point at Rondo and have no Meet", () => {
+    const base = { id: "abcde12345", status: "confirmed", organizer: { self: true }, location: url };
+    const picks = pickRestorable(
+      [
+        base,
+        { ...base, id: "fromnotes1", location: "", description: `Join on Rondo: ${url}` },
+        { ...base, id: "theirs1234", organizer: { self: false } },
+        { ...base, id: "hasmeet123", hangoutLink: "https://meet.google.com/x" },
+        { ...base, id: "cancelled1", status: "cancelled" },
+        { ...base, id: "elsewhere1", location: "https://zoom.us/j/1" },
+        { ...base, id: "bad id!" },
+      ],
+      PUB,
+    ).map((e) => e.id);
+    expect(picks).toEqual(["abcde12345", "fromnotes1"]);
   });
 });

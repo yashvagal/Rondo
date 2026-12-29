@@ -11,7 +11,7 @@ import { type Env, num } from "./env";
 import { type FileRow, checkUpload, deleteFile, expireFiles, fileLinkOk, saveFile, serveFile, signFileLink, storageCap, storageUsed } from "./files";
 import { cleanGiphyKey, forgetGiphyKey, loadGiphyKey, saveGiphyKey } from "./gifs";
 import { GOOGLE_ORGS, type GoogleClient, type GoogleOrg, authUrl, cleanClient, cleanOrg, exchangeCode, googleEvents, loadClient, makeState, parseLink, readState, redirectUri, revoke, saveClient, sealLink } from "./google";
-import { listSwappable, pickAuto, roomEventId, swapEvents } from "./gswap";
+import { listSwappable, pickAuto, restoreMeet, roomEventId, swapEvents } from "./gswap";
 import { isAdmin, isPrivateOwner, ownersFor, parseHosts } from "./hosts";
 import { mediaProxy } from "./proxy";
 import { ROOM_CODE_RE, callaRoomCode, newRoomCode, randomId, signToken, verifyToken } from "./tokens";
@@ -438,7 +438,7 @@ async function handleCalendar(request: Request, env: Env, parts: string[], email
       return json({ code: body.code, guest: !host });
     }
     const code = await calendarRoomCode(owner, body.id);
-    await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'named', ?, ?)")
+    await env.DB.prepare("INSERT INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'named', ?, ?) ON CONFLICT(code) DO UPDATE SET archived = 0")
       .bind(code, cleanName(body.title, "Meeting"), owner, Date.now())
       .run();
     return json({ code });
@@ -505,7 +505,7 @@ async function handleSwap(request: Request, env: Env, owners: string[]): Promise
     const jobs = [];
     for (const e of list.events.filter((x) => wanted.has(x.id))) {
       const code = await calendarRoomCode(r.owner_email, roomEventId(e));
-      await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'named', ?, ?)")
+      await env.DB.prepare("INSERT INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'named', ?, ?) ON CONFLICT(code) DO UPDATE SET archived = 0")
         .bind(code, cleanName(e.title, "Meeting"), r.owner_email, Date.now())
         .run();
       jobs.push({ id: e.id, url: `${env.PUBLIC_URL}/r/${code}` });
@@ -622,7 +622,7 @@ async function autoSwap(env: Env): Promise<void> {
       const jobs = [];
       for (const e of picks) {
         const code = await calendarRoomCode(f.owner_email, roomEventId(e));
-        await env.DB.prepare("INSERT OR IGNORE INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'named', ?, ?)")
+        await env.DB.prepare("INSERT INTO rooms (code, title, kind, created_by, created_at) VALUES (?, ?, 'named', ?, ?) ON CONFLICT(code) DO UPDATE SET archived = 0")
           .bind(code, cleanName(e.title, "Meeting"), f.owner_email, now)
           .run();
         jobs.push({ id: e.id, url: `${env.PUBLIC_URL}/r/${code}` });
@@ -639,6 +639,34 @@ async function autoSwap(env: Env): Promise<void> {
       .bind(now, swapped, list.error ?? null, f.owner_email)
       .run();
   }
+}
+
+// Cron: while settings `meet_restore` is "pending" (migration 0007), put Google Meet back on upcoming invites
+// that point at Rondo, on every admin calendar connected with edit access, up to 30 a calendar a run (Workers
+// cap outgoing requests). It marks itself done once a run finds nothing left, and logs what it did.
+async function restoreMeetJob(env: Env): Promise<void> {
+  const flag = await env.DB.prepare("SELECT value FROM settings WHERE key = 'meet_restore'").first<{ value: string }>();
+  if (flag?.value !== "pending") return;
+  const hosts = parseHosts(env.HOST_EMAILS);
+  const feeds = await env.DB.prepare("SELECT owner_email FROM calendar_feeds").all<{ owner_email: string }>();
+  const clients = clientCache(env);
+  let restored = 0;
+  let left = 0;
+  const problems: string[] = [];
+  for (const f of feeds.results) {
+    if (!isAdmin(hosts, f.owner_email)) continue;
+    const link = await linkFor(env, f.owner_email);
+    const client = link?.canEdit ? await clients(link.org) : null;
+    if (!link?.canEdit || !client) continue;
+    const r = await restoreMeet(client, link, env.PUBLIC_URL);
+    restored += r.restored;
+    left += r.remaining + r.failed;
+    if (r.error || r.failed) problems.push(`${f.owner_email}: ${r.error ?? `${r.failed} failed`}`);
+  }
+  const done = left === 0 && problems.length === 0;
+  const note = done ? `done ${new Date().toISOString()}` : "pending";
+  await env.DB.prepare("UPDATE settings SET value = ?, updated_at = ? WHERE key = 'meet_restore'").bind(note, Date.now()).run();
+  console.log("meet restore:", JSON.stringify({ restored, left, problems }));
 }
 
 const G_COOKIE = "rondo_g";
@@ -1023,5 +1051,6 @@ export default {
     // Separate, so a failure above never stops it (and the other way round).
     ctx.waitUntil(autoSwap(env).catch((e) => console.error("auto swap failed", e instanceof Error ? e.message : String(e))));
     ctx.waitUntil(autoCleanup(env).catch((e) => console.error("room cleanup failed", e instanceof Error ? e.message : String(e))));
+    ctx.waitUntil(restoreMeetJob(env).catch((e) => console.error("meet restore failed", e instanceof Error ? e.message : String(e))));
   },
 } satisfies ExportedHandler<Env>;

@@ -115,3 +115,78 @@ export async function swapEvents(client: GoogleClient, link: GoogleLink, jobs: S
 export function pickAuto(events: SwapCandidate[], since: number, done: Set<string>, max = 20): SwapCandidate[] {
   return events.filter((e) => e.created >= since && !done.has(e.id)).slice(0, max);
 }
+
+// ---------- back to Google Meet (Yash, Dec 29: "change all the Rondo links on the calendars back to Google Meet for
+// now") ----------
+// Upcoming invites this account organizes that point at Rondo get a new Google Meet link again, the Rondo link
+// comes out of the location and the "Join on Rondo" line out of the notes. Quiet like the swap (sendUpdates=none).
+
+export interface RestoreEvent extends GSwapEvent {
+  location?: string;
+  description?: string;
+}
+
+const rondoLinkRe = (publicUrl: string) => new RegExp(`${publicUrl.replace(/\/+$/, "").replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}/[rh]/[a-z0-9-]{3,20}`, "i");
+
+export const pointsAtRondo = (e: RestoreEvent, publicUrl: string) => rondoLinkRe(publicUrl).test(`${e.location ?? ""}\n${e.description ?? ""}`);
+
+// The notes without the line the swap added (and the blank line after it). Anything else the organizer wrote stays.
+export function withoutRondoLine(description: string | undefined, publicUrl: string): string {
+  const re = rondoLinkRe(publicUrl);
+  const lines = (description || "").split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*Join on Rondo:/i.test(lines[i]) && re.test(lines[i])) {
+      if (lines[i + 1] !== undefined && lines[i + 1].trim() === "") i++;
+      continue;
+    }
+    out.push(lines[i]);
+  }
+  return out.join("\n").trim();
+}
+
+// Which events to switch back: organized here, not cancelled, a Rondo link in the location or notes, no Meet yet.
+export function pickRestorable(items: RestoreEvent[], publicUrl: string): RestoreEvent[] {
+  return items.filter((e) => !!e.id && ID_RE.test(e.id) && e.status !== "cancelled" && !!e.organizer?.self && !hasMeet(e) && pointsAtRondo(e, publicUrl));
+}
+
+export async function restoreMeet(
+  client: GoogleClient,
+  link: GoogleLink,
+  publicUrl: string,
+  max = 30,
+  now = Date.now(),
+): Promise<{ restored: number; remaining: number; failed: number; error?: string }> {
+  const t = await accessToken(client, link);
+  if (!t.token) return { restored: 0, remaining: 0, failed: 0, error: t.error };
+  const auth = { Authorization: `Bearer ${t.token}` };
+  const q = new URLSearchParams({
+    timeMin: new Date(now - 86400_000).toISOString(),
+    timeMax: new Date(now + 365 * 86400_000).toISOString(),
+    singleEvents: "false",
+    maxResults: "250",
+    fields: "items(id,status,location,description,organizer(self),hangoutLink,conferenceData(conferenceSolution(key)))",
+  });
+  const res = await fetch(`${API}?${q}`, { headers: auth }).catch(() => null);
+  if (!res?.ok) return { restored: 0, remaining: 0, failed: 0, error: res?.status === 403 ? "google_api_off" : "google_unreachable" };
+  const body = (await res.json().catch(() => ({}))) as { items?: RestoreEvent[] };
+  const todo = pickRestorable(body.items ?? [], publicUrl);
+  let restored = 0;
+  let failed = 0;
+  for (const e of todo.slice(0, max)) {
+    const re = rondoLinkRe(publicUrl);
+    const patch = {
+      conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
+      location: e.location && re.test(e.location) ? "" : e.location,
+      description: withoutRondoLine(e.description, publicUrl),
+    };
+    const r = await fetch(`${API}/${e.id}?conferenceDataVersion=1&sendUpdates=none`, {
+      method: "PATCH",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }).catch(() => null);
+    if (r?.ok) restored++;
+    else failed++;
+  }
+  return { restored, failed, remaining: Math.max(0, todo.length - restored - failed) };
+}
