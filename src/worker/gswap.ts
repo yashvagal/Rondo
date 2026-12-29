@@ -130,14 +130,20 @@ const rondoLinkRe = (publicUrl: string) => new RegExp(`${publicUrl.replace(/\/+$
 
 export const pointsAtRondo = (e: RestoreEvent, publicUrl: string) => rondoLinkRe(publicUrl).test(`${e.location ?? ""}\n${e.description ?? ""}`);
 
-// The notes without the line the swap added (and the blank line after it). Anything else the organizer wrote stays.
+// The notes without the Rondo link: the "Join on Rondo" line the swap added, and Calla's "Where:" line followed by
+// the link (each with the blank line after it). Anything else the organizer wrote stays.
 export function withoutRondoLine(description: string | undefined, publicUrl: string): string {
   const re = rondoLinkRe(publicUrl);
   const lines = (description || "").split("\n");
   const out: string[] = [];
+  const skipBlank = (i: number) => (lines[i + 1] !== undefined && lines[i + 1].trim() === "" ? i + 1 : i);
   for (let i = 0; i < lines.length; i++) {
     if (/^\s*Join on Rondo:/i.test(lines[i]) && re.test(lines[i])) {
-      if (lines[i + 1] !== undefined && lines[i + 1].trim() === "") i++;
+      i = skipBlank(i);
+      continue;
+    }
+    if (/^\s*Where:\s*$/i.test(lines[i]) && lines[i + 1] !== undefined && re.test(lines[i + 1]) && lines[i + 1].trim().split(/\s+/).length === 1) {
+      i = skipBlank(i + 1);
       continue;
     }
     out.push(lines[i]);
@@ -145,9 +151,26 @@ export function withoutRondoLine(description: string | undefined, publicUrl: str
   return out.join("\n").trim();
 }
 
-// Which events to switch back: organized here, not cancelled, a Rondo link in the location or notes, no Meet yet.
+// What to change on one event to put it back on Meet, or null if nothing needs changing.
+export function restorePatch(e: RestoreEvent, publicUrl: string): Record<string, unknown> | null {
+  const re = rondoLinkRe(publicUrl);
+  const location = e.location && re.test(e.location) ? "" : (e.location ?? "");
+  const description = withoutRondoLine(e.description, publicUrl);
+  const needMeet = !hasMeet(e);
+  const sameLocation = location === (e.location ?? "");
+  const sameDescription = description === (e.description ?? "").trim();
+  if (!needMeet && sameLocation && sameDescription) return null;
+  return {
+    ...(needMeet ? { conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
+    ...(sameLocation ? {} : { location }),
+    ...(sameDescription ? {} : { description }),
+  };
+}
+
+// Which events to switch back: organized here, not cancelled, a Rondo link in the location or notes, and something
+// left to change (no Meet yet, or the Rondo link still in the location or notes).
 export function pickRestorable(items: RestoreEvent[], publicUrl: string): RestoreEvent[] {
-  return items.filter((e) => !!e.id && ID_RE.test(e.id) && e.status !== "cancelled" && !!e.organizer?.self && !hasMeet(e) && pointsAtRondo(e, publicUrl));
+  return items.filter((e) => !!e.id && ID_RE.test(e.id) && e.status !== "cancelled" && !!e.organizer?.self && pointsAtRondo(e, publicUrl) && restorePatch(e, publicUrl) !== null);
 }
 
 export async function restoreMeet(
@@ -174,12 +197,8 @@ export async function restoreMeet(
   let restored = 0;
   let failed = 0;
   for (const e of todo.slice(0, max)) {
-    const re = rondoLinkRe(publicUrl);
-    const patch = {
-      conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
-      location: e.location && re.test(e.location) ? "" : e.location,
-      description: withoutRondoLine(e.description, publicUrl),
-    };
+    const patch = restorePatch(e, publicUrl);
+    if (!patch) continue;
     const r = await fetch(`${API}/${e.id}?conferenceDataVersion=1&sendUpdates=none`, {
       method: "PATCH",
       headers: { ...auth, "Content-Type": "application/json" },

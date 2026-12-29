@@ -510,6 +510,7 @@ async function handleSwap(request: Request, env: Env, owners: string[]): Promise
         .run();
       jobs.push({ id: e.id, url: `${env.PUBLIC_URL}/r/${code}` });
     }
+    if (jobs.length) await stopKeepingMeet(env);
     const results = await swapEvents(client, link, jobs);
     return json({ results, skipped: wanted.size - jobs.length });
   }
@@ -590,7 +591,13 @@ async function handleAutoSwap(request: Request, env: Env, owners: string[], admi
   )
     .bind(body.owner, body.on ? 1 : 0, Date.now())
     .run();
+  if (body.on) await stopKeepingMeet(env);
   return json({ ok: true });
+}
+
+// Going back to Rondo (the automatic switch or a manual swap) ends "Google Meet for now" (restoreMeetJob).
+async function stopKeepingMeet(env: Env) {
+  await env.DB.prepare("UPDATE settings SET value = 'off', updated_at = ? WHERE key = 'meet_restore'").bind(Date.now()).run();
 }
 
 // Cron: swap Meet for Rondo on new invites an admin organizes, on calendars connected with edit access.
@@ -641,12 +648,13 @@ async function autoSwap(env: Env): Promise<void> {
   }
 }
 
-// Cron: while settings `meet_restore` is "pending" (migration 0007), put Google Meet back on upcoming invites
-// that point at Rondo, on every admin calendar connected with edit access, up to 30 a calendar a run (Workers
-// cap outgoing requests). It marks itself done once a run finds nothing left, and logs what it did.
+// Cron: while settings `meet_restore` is on (migration 0007 set it; Yash, Dec 29: Google Meet "for now"), keep
+// upcoming invites on Meet on every admin calendar connected with edit access: invites that point at Rondo (the
+// earlier swap, or a new Calla booking) get a Meet link and lose the Rondo link, up to 30 a calendar a run (Workers
+// cap outgoing requests). Turning the Rondo swap back on (the switch or a manual swap) turns this off.
 async function restoreMeetJob(env: Env): Promise<void> {
   const flag = await env.DB.prepare("SELECT value FROM settings WHERE key = 'meet_restore'").first<{ value: string }>();
-  if (flag?.value !== "pending") return;
+  if (flag?.value !== "pending" && flag?.value !== "on") return;
   const hosts = parseHosts(env.HOST_EMAILS);
   const feeds = await env.DB.prepare("SELECT owner_email FROM calendar_feeds").all<{ owner_email: string }>();
   const clients = clientCache(env);
@@ -663,10 +671,8 @@ async function restoreMeetJob(env: Env): Promise<void> {
     left += r.remaining + r.failed;
     if (r.error || r.failed) problems.push(`${f.owner_email}: ${r.error ?? `${r.failed} failed`}`);
   }
-  const done = left === 0 && problems.length === 0;
-  const note = done ? `done ${new Date().toISOString()}` : "pending";
-  await env.DB.prepare("UPDATE settings SET value = ?, updated_at = ? WHERE key = 'meet_restore'").bind(note, Date.now()).run();
-  console.log("meet restore:", JSON.stringify({ restored, left, problems }));
+  await env.DB.prepare("UPDATE settings SET value = 'on', updated_at = ? WHERE key = 'meet_restore'").bind(Date.now()).run();
+  if (restored || left || problems.length) console.log("meet restore:", JSON.stringify({ restored, left, problems }));
 }
 
 const G_COOKIE = "rondo_g";

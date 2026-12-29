@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
 const { authUrl, cleanClient, cleanOrg, emailFromIdToken, makeState, mapGoogleEvents, parseLink, readState, GOOGLE_SCOPE, GOOGLE_EDIT_SCOPE, GOOGLE_PREFIX } = await import("../src/worker/google");
-const { pickAuto, pickRestorable, pickSwappable, roomEventId, withRondoLine, withoutRondoLine } = await import("../src/worker/gswap");
+const { pickAuto, pickRestorable, pickSwappable, restorePatch, roomEventId, withRondoLine, withoutRondoLine } = await import("../src/worker/gswap");
 
 const SECRET = "test-secret-0123456789";
 const ID = "123456789012-abcdefghijklmnop0123456789.apps.googleusercontent.com";
@@ -150,6 +150,20 @@ describe("back to Google Meet", () => {
     expect(withoutRondoLine(`Notes\nSee ${url} too`, PUB)).toBe(`Notes\nSee ${url} too`);
     expect(withoutRondoLine("Join on Rondo: https://example.com/r/abc-def-ghk", PUB)).toBe("Join on Rondo: https://example.com/r/abc-def-ghk");
   });
+  it("takes Calla's Where line with the Rondo link out, and nothing else", () => {
+    const calla = `What:\nTalk about Nightingale\n\nWhere:\n${url}\n\nDescription:\nHello`;
+    expect(withoutRondoLine(calla, PUB)).toBe("What:\nTalk about Nightingale\n\nDescription:\nHello");
+    expect(withoutRondoLine("Where:\nOur office", PUB)).toBe("Where:\nOur office");
+  });
+  it("changes only what still needs changing", () => {
+    const meet = { hangoutLink: "https://meet.google.com/x" };
+    expect(restorePatch({ ...meet, location: "", description: "Agenda" }, PUB)).toBeNull();
+    expect(restorePatch({ ...meet, description: `Where:\n${url}` }, PUB)).toEqual({ description: "" });
+    const p = restorePatch({ location: url, description: "Agenda" }, PUB) as Record<string, unknown>;
+    expect(p.location).toBe("");
+    expect(p.description).toBeUndefined();
+    expect(p.conferenceData).toBeTruthy();
+  });
   it("picks only our own upcoming invites that point at Rondo and have no Meet", () => {
     const base = { id: "abcde12345", status: "confirmed", organizer: { self: true }, location: url };
     const picks = pickRestorable(
@@ -157,13 +171,14 @@ describe("back to Google Meet", () => {
         base,
         { ...base, id: "fromnotes1", location: "", description: `Join on Rondo: ${url}` },
         { ...base, id: "theirs1234", organizer: { self: false } },
-        { ...base, id: "hasmeet123", hangoutLink: "https://meet.google.com/x" },
+        { ...base, id: "hasmeet123", hangoutLink: "https://meet.google.com/x", location: "" },
+        { ...base, id: "meetleft12", hangoutLink: "https://meet.google.com/x" },
         { ...base, id: "cancelled1", status: "cancelled" },
         { ...base, id: "elsewhere1", location: "https://zoom.us/j/1" },
         { ...base, id: "bad id!" },
       ],
       PUB,
     ).map((e) => e.id);
-    expect(picks).toEqual(["abcde12345", "fromnotes1"]);
+    expect(picks).toEqual(["abcde12345", "fromnotes1", "meetleft12"]);
   });
 });

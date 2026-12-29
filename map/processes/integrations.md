@@ -41,10 +41,12 @@
   event id goes into `auto_swapped` so it is never swapped twice (Meet put back by hand stays). A calendar seen for
   the first time starts now. The home page's swap panel has a per-calendar switch (`PUT /api/host/google/swap/auto`).
   **Back to Google Meet (Dec 29, Yash: "for now"):** migration `0007_back_to_meet.sql` turned the automatic swap off on
-  every connected calendar and set `settings.meet_restore` to "pending". While pending, the cron's `restoreMeetJob`
-  (`src/worker/index.ts`, `restoreMeet` in `gswap.ts`) gives every upcoming invite the admin organizes that points at
-  Rondo (location or notes) a new Meet link, clears the Rondo location and removes the "Join on Rondo" line, quietly,
-  up to 30 a calendar a run, then marks itself done. To go back to Rondo later: the swap panel and its switches.
+  every connected calendar and set `settings.meet_restore` ("pending", then "on"). While it is on, every cron run's
+  `restoreMeetJob` (`src/worker/index.ts`, `restoreMeet`/`restorePatch` in `gswap.ts`) keeps upcoming invites the admin
+  organizes on Meet: one that points at Rondo gets a Meet link if it has none, the Rondo location is cleared, and the
+  "Join on Rondo" line and Calla's "Where:" + Rondo link come out of the notes, quietly, up to 30 a calendar a run.
+  New Calla bookings still carry Rondo in Calla's own emails until Calla's location setting changes. Going back to
+  Rondo (the swap panel's switch, or a manual swap) sets it "off" (`stopKeepingMeet`).
   Calendar rooms revive (`ON CONFLICT ... archived = 0`) when swapped again, since the daily cleanup may archive them.
 - **Files in call chat (Dec 10):** anyone let into the call (host or member token, then the Room DO's
   `/allowed`) can share pictures, video, audio, PDFs, Office, text and zip files up to 25 MB each (60 files or
