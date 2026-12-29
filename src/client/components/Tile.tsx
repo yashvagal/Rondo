@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { BehaviorSubject, of } from "rxjs";
 import { avatarColor, initials } from "../api";
 import type { TrackMeta } from "../room/types";
+import { MAX_REPULLS, REPULL_AFTER_MS, mediaDiag$, receivesNothing } from "../media/stats";
 import { useSpeaking } from "./useAudioLevel";
 
 export type Rid = "h" | "m" | "l";
@@ -16,18 +17,38 @@ export function usePulledVideo(pt: PartyTracks | null, meta: TrackMeta | undefin
     if (rid$.value !== rid) rid$.next(rid);
   }, [rid, rid$]);
   const key = meta ? `${meta.sessionId}/${meta.trackName}` : "";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on `key` (session/track name) so a new meta object for the same track doesn't re-pull; `rid$` never changes
+  // A pull that stays silent is made again (stats.ts, receivesNothing): `attempt` re-runs the effect below.
+  const [attempt, setAttempt] = useState(0);
+  const tries = useRef(new Map<string, number>());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on `key` (session/track name) so a new meta object for the same track doesn't re-pull; `rid$` never changes; `attempt` is the re-pull
   useEffect(() => {
     if (!pt || !meta) {
       setTrack(null);
       return;
     }
-    const sub = pt.pull(of({ sessionId: meta.sessionId, trackName: meta.trackName, location: "remote" as const }), simulcast ? { simulcast: { preferredRid$: rid$ } } : undefined).subscribe(setTrack);
+    let pc: RTCPeerConnection | null = null;
+    let timer = 0;
+    const pcSub = pt.peerConnection$.subscribe((x) => {
+      pc = x;
+    });
+    const sub = pt.pull(of({ sessionId: meta.sessionId, trackName: meta.trackName, location: "remote" as const }), simulcast ? { simulcast: { preferredRid$: rid$ } } : undefined).subscribe((t) => {
+      setTrack(t);
+      clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        const n = tries.current.get(key) ?? 0;
+        if (n >= MAX_REPULLS || !(await receivesNothing(pc, t))) return;
+        tries.current.set(key, n + 1);
+        mediaDiag$.next({ what: "repull", kind: simulcast ? "video" : "screen" });
+        setAttempt((a) => a + 1);
+      }, REPULL_AFTER_MS);
+    });
     return () => {
+      clearTimeout(timer);
+      pcSub.unsubscribe();
       sub.unsubscribe();
       setTrack(null);
     };
-  }, [pt, key, simulcast]);
+  }, [pt, key, simulcast, attempt]);
   return track;
 }
 

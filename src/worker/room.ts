@@ -116,6 +116,7 @@ export class Room extends DurableObject<Env> {
   // Screen tracks stopped by a takeover. A late update from the old presenter can still carry one; it is
   // dropped so the share doesn't bounce back. A new share has a new track name and takes over as usual.
   private replacedScreens = new Set<string>();
+  private diagCount = new Map<string, number>();
   private boardInk: Stroke[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -727,6 +728,14 @@ export class Room extends DurableObject<Env> {
         });
         this.broadcastState();
         if (this.meta?.transcript && clean.mic && clean.mic.trackName !== before) await this.ensureAdapters();
+        return;
+      }
+      case "diag": {
+        // A browser had to pull someone's video or sound again because nothing arrived (stats.ts). Logged so a
+        // call's logs show how often it happens; no names, a few per person at most.
+        const n = (this.diagCount.get(me.pid) ?? 0) + 1;
+        this.diagCount.set(me.pid, n);
+        if (n <= 10 && msg.what === "repull" && ["video", "screen", "audio"].includes(String(msg.kind))) console.log("media diag: repull", String(msg.kind), `people=${this.people().filter((p) => p.admitted).length}`);
         return;
       }
       case "chat": {

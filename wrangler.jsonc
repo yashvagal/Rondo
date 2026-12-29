@@ -28,7 +28,7 @@
   ],
   "r2_buckets": [{ "binding": "REC", "bucket_name": "rondo-recordings" }],
   "triggers": { "crons": ["*/15 * * * *"] },
-  "observability": { "enabled": true, "head_sampling_rate": 0.2 },
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
   "vars": {
     "PUBLIC_URL": "https://rondo.studiko.app",
     "REALTIME_APP_ID": "800b8c1d0a294754730fd033155bac59",

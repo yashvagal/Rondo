@@ -1,6 +1,6 @@
 import { PartyTracks } from "partytracks/client";
 import { useEffect, useRef, useState } from "react";
-import { combineLatest, of, switchMap } from "rxjs";
+import { combineLatest, filter, of, switchMap, take } from "rxjs";
 import type { Local } from "../media/local";
 import { SelfRecorder } from "../media/recorder";
 import { type Quality, bytesReceived, linkTotals, rateLink } from "../media/stats";
@@ -88,7 +88,21 @@ export function useCall(opts: {
       const screen$ = local.screen.video.isBroadcasting$.pipe(switchMap((on) => (on ? pt!.push(local.screen.video.broadcastTrack$) : of(null))));
       const screenAudio$ = local.screen.audio.isBroadcasting$.pipe(switchMap((on) => (on ? pt!.push(local.screen.audio.broadcastTrack$) : of(null))));
       subs.push(
-        combineLatest([mic$, cam$, screen$, screenAudio$, local.mic.isBroadcasting$, local.camera.isBroadcasting$]).subscribe(([mic, cam, screen, screenAudio, micOn, camOn]) => {
+        // Tell the room about our tracks only once our own connection to Cloudflare is up. Announced earlier,
+        // others pulled a new person's video and sound before it could flow, and those pulls could stay silent
+        // until the person rejoined (Dec 29).
+        combineLatest([
+          mic$,
+          cam$,
+          screen$,
+          screenAudio$,
+          local.mic.isBroadcasting$,
+          local.camera.isBroadcasting$,
+          pt.peerConnectionState$.pipe(
+            filter((s) => s === "connected"),
+            take(1),
+          ),
+        ]).subscribe(([mic, cam, screen, screenAudio, micOn, camOn]) => {
           const tracks: Record<string, TrackMeta> = {};
           const put = (k: string, m: { sessionId?: string; trackName?: string } | null) => {
             if (m?.sessionId && m.trackName) tracks[k] = { sessionId: m.sessionId, trackName: m.trackName, location: "remote" };

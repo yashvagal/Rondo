@@ -1,3 +1,4 @@
+import { Subject } from "rxjs";
 // Every browser reports how many bytes it received from Cloudflare (SFU and TURN) every 30 seconds.
 // The room adds them up for the usage cap.
 export async function bytesReceived(pc: RTCPeerConnection): Promise<number> {
@@ -48,3 +49,24 @@ export async function linkTotals(pc: RTCPeerConnection): Promise<{ rttMs: number
   }
   return { rttMs, lost, received };
 }
+
+// ---------- stuck pulls (Dec 29) ----------
+// A new person's video or sound sometimes never reached others until they rejoined: the pull was made while
+// their own connection was still coming up and stayed silent. After a pulled track has had time to start,
+// check that bytes actually arrive; if none have, the caller pulls it again (a few times at most).
+export const REPULL_AFTER_MS = 8000;
+export const MAX_REPULLS = 3;
+
+export async function receivesNothing(pc: RTCPeerConnection | null, track: MediaStreamTrack): Promise<boolean> {
+  if (!pc || pc.connectionState !== "connected" || track.readyState === "ended") return false;
+  try {
+    const stats = await pc.getStats(track);
+    for (const s of stats.values()) if (s.type === "inbound-rtp") return !(typeof s.bytesReceived === "number" && s.bytesReceived > 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Re-pulls, reported to the room (no names) so the server logs show how often this happens.
+export const mediaDiag$ = new Subject<{ what: "repull"; kind: "video" | "screen" | "audio" }>();
