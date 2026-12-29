@@ -30,7 +30,7 @@ import {
   VideoOff,
   X,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { filter, merge, take, takeUntil, timer } from "rxjs";
 import { type Seat, api, clearSeat } from "../api";
@@ -54,49 +54,12 @@ import { ChatPane, MOD, type PanelKind, PanelShell, SettingsPane } from "./CallP
 import { InkLayer } from "./Ink";
 import { useLocalRecording } from "./LocalRec";
 import { Preview, Switch, useObs } from "./Join";
-import { PeoplePane, PersonMenu, useOutside } from "./PeoplePane";
+import { FloatingMenu, PeoplePane, PersonMenu, useOutside } from "./PeoplePane";
 import { PipView, pipSupported, usePip } from "./Pip";
 import type { PartyTracks } from "partytracks/client";
 
 const REACTIONS = ["👏", "😂", "❤️", "👍", "🎉", "😮", "🤔", "🙌"];
 
-// A tile's menu would be cut off by the tile's rounded clipping, so it is drawn in a layer above the whole
-// call, next to its button, and moved so it always fits on screen (below the button, or above when there is
-// no room, never past the right edge).
-function FloatingMenu({ anchor, children }: { anchor: HTMLElement | null; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  useLayoutEffect(() => {
-    const place = () => {
-      const a = anchor?.getBoundingClientRect();
-      const m = box.current?.getBoundingClientRect();
-      if (!a || !m) return;
-      const gap = 6;
-      const left = Math.max(8, Math.min(a.left, window.innerWidth - m.width - 8));
-      const below = a.bottom + gap;
-      const top = below + m.height <= window.innerHeight - 8 ? below : Math.max(8, a.top - gap - m.height);
-      setPos({ top, left });
-    };
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [anchor]);
-  // Hidden until placed, so the menu's own focus-on-open can't land; do it once it is visible.
-  useEffect(() => {
-    const el = box.current;
-    if (pos && el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-  }, [pos]);
-  return createPortal(
-    <div ref={box} data-floating-menu="" className="floating-menu" style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? "visible" : "hidden" }}>
-      {children}
-    </div>,
-    document.body,
-  );
-}
 
 function useBox<T extends HTMLElement>() {
   const [box, setBox] = useState({ w: 800, h: 500 });

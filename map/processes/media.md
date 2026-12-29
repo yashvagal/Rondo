@@ -82,5 +82,9 @@
   with styles in `controls.css`. Host controls in `Call.tsx` add Lower all hands, Remove the spotlight and the
   "Let everyone" switches. A host's spotlight acts like a pin on everyone's stage unless they pinned someone
   themselves. Private chat lives in `ChatPane` (`to`).
+  Person menus (Dec 29) open in a floating layer (`FloatingMenu` in `PeoplePane.tsx`, used by the People tab
+  and tiles) placed beside the button and kept on screen, inside the call's main landmark. In the People tab the
+  menu used to sit inside the row, where the shared `.menu` rule (styles.css loads after controls.css) squeezed
+  it to a thin empty bar with the options spilling out below.
 - Sounds (knock, chat tick, speaker test) are WAVs built in code (`src/client/media/chime.ts`) and follow the chosen speaker.
 - Shortcuts: Ctrl/Cmd+D mic, Ctrl/Cmd+E camera, Ctrl/Cmd+Shift+H hand, Ctrl/Cmd+Shift+C chat, Esc closes (`Call.tsx`). Full screen is in More.

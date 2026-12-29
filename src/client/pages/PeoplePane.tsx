@@ -1,7 +1,8 @@
 // The People tab and the menu for one person (also used on video tiles): private message, spotlight for
 // everyone, ask to unmute, mute, lower hand, co-host and remove.
 import { Check, Copy, Crown, Hand, MessageSquare, Mic, MicOff, MoreVertical, Search, Star, StarOff, UserCog, UserMinus, VideoOff, X } from "lucide-react";
-import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { roomLink } from "../api";
 import { Avatar } from "../components/Tile";
 import type { PersonView } from "../room/types";
@@ -60,6 +61,45 @@ function menuKeys(close: () => void) {
     else if (e.key === "End") go(items.length - 1);
     else if (e.key === "Escape") (e.preventDefault(), e.stopPropagation(), close());
   };
+}
+
+// A person menu would be cut off by a tile's rounded clipping or the People panel's scrolling list, so it is
+// drawn in a layer above the whole call, next to its button, and moved so it always fits on screen (below the
+// button, or above when there is no room, never past either edge). `align="end"` lines up the right edges.
+export function FloatingMenu({ anchor, align = "start", children }: { anchor: HTMLElement | null; align?: "start" | "end"; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor?.getBoundingClientRect();
+      const m = box.current?.getBoundingClientRect();
+      if (!a || !m) return;
+      const gap = 6;
+      const left = Math.max(8, Math.min(align === "end" ? a.right - m.width : a.left, window.innerWidth - m.width - 8));
+      const below = a.bottom + gap;
+      const top = below + m.height <= window.innerHeight - 8 ? below : Math.max(8, a.top - gap - m.height);
+      setPos({ top, left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [anchor, align]);
+  // Hidden until placed, so the menu's own focus-on-open can't land; do it once it is visible.
+  useEffect(() => {
+    const el = box.current;
+    if (pos && el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [pos]);
+  return createPortal(
+    <div ref={box} data-floating-menu="" className="floating-menu" style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? "visible" : "hidden" }}>
+      {children}
+    </div>,
+    // Inside the call's main landmark (fixed position still escapes its clipping), so screen readers find it.
+    document.querySelector("main") ?? document.body,
+  );
 }
 
 export function PersonMenu(props: {
@@ -131,6 +171,7 @@ export function PersonMenu(props: {
 function PersonRow({ p, rs, isHost, you, handNo, canChat, onMessage }: { p: PersonView; rs: RoomSocket; isHost: boolean; you: boolean; handNo?: number; canChat: boolean; onMessage: (p: PersonView) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
+  const btn = useRef<HTMLButtonElement>(null);
   const hasMenu = !you && (isHost || canChat);
   return (
     <div className={`person ${open ? "menu-open" : ""}`} ref={ref}>
@@ -166,11 +207,15 @@ function PersonRow({ p, rs, isHost, you, handNo, canChat, onMessage }: { p: Pers
         {p.mic ? <Mic size={16} aria-label="Mic on" /> : <MicOff size={16} aria-label="Muted" className="is-muted" />}
       </span>
       {hasMenu && (
-        <button type="button" className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label={`Options for ${p.name}`} aria-expanded={open} title="More options">
+        <button ref={btn} type="button" className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label={`Options for ${p.name}`} aria-expanded={open} title="More options">
           <MoreVertical className="icon" />
         </button>
       )}
-      {open && <PersonMenu p={p} rs={rs} isHost={isHost} canChat={canChat} onMessage={onMessage} onDone={() => setOpen(false)} />}
+      {open && (
+        <FloatingMenu anchor={btn.current} align="end">
+          <PersonMenu p={p} rs={rs} isHost={isHost} canChat={canChat} onMessage={onMessage} onDone={() => setOpen(false)} />
+        </FloatingMenu>
+      )}
     </div>
   );
 }
