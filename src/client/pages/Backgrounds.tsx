@@ -2,7 +2,7 @@
 import { Ban, ImagePlus, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type BgChoice, PICTURES, PRESETS, roomBrand$, clearCustom, customUrl, pictureThumb, presetThumb, setCustom } from "../media/backgrounds";
-import { blurSupported } from "../media/blur";
+import { bgStatus$, blurSupported } from "../media/blur";
 import type { Local } from "../media/local";
 import "./backgrounds.css";
 
@@ -25,6 +25,11 @@ export function BackgroundPicker({ local }: { local: Local }) {
   const thumbs = useMemo(() => PRESETS.map((p) => ({ ...p, src: presetThumb(p.id) })), []);
   const [custom, setCustomUrl] = useState(() => customUrl());
   const [note, setNote] = useState("");
+  const [status, setStatus] = useState(bgStatus$.value);
+  useEffect(() => {
+    const sub = bgStatus$.subscribe(setStatus);
+    return () => sub.unsubscribe();
+  }, []);
   const file = useRef<HTMLInputElement>(null);
   if (!blurSupported()) return null;
 
@@ -83,6 +88,16 @@ export function BackgroundPicker({ local }: { local: Local }) {
           e.target.value = "";
         }} />
       {note && <p className="small bgp-help">{note}</p>}
+      {bg !== "none" && status === "loading" && (
+        <p className="small bgp-help" role="status">
+          Loading the background. The first time takes a few seconds.
+        </p>
+      )}
+      {bg !== "none" && status === "failed" && (
+        <p className="small bgp-help" role="alert">
+          Backgrounds couldn't start in this browser, so others see your camera as is. Reload the page, or try Chrome or Edge.
+        </p>
+      )}
     </div>
   );
 }

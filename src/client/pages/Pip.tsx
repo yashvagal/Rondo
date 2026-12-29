@@ -105,6 +105,8 @@ export function PipView(props: {
   handUp: boolean;
   onHand: () => void;
   onLeave: () => void;
+  // Hosts choose here, in the mini window: the main window's menu can't be seen while you're elsewhere.
+  onEndAll?: () => void;
   // Present from the mini window too; left out when this person may not share or the browser can't.
   share?: { sharing: boolean; sharer?: string; onToggle: () => void };
 }) {
@@ -120,6 +122,25 @@ export function PipView(props: {
   const self = props.people.find((p) => p.pid === props.selfPid);
   const caption = props.captions[props.captions.length - 1];
   const mainIsSelf = props.main?.kind === "person" && props.main.pid === props.selfPid;
+  const [leaving, setLeaving] = useState(false);
+  if (leaving) {
+    return (
+      <div className="pip pip-leave">
+        <p className="pip-leave-q">Leave the call?</p>
+        <div className="pip-leave-actions">
+          <button type="button" className="btn btn-sm" onClick={props.onLeave}>
+            Leave, others stay
+          </button>
+          <button type="button" className="btn btn-sm btn-danger" onClick={props.onEndAll}>
+            End for everyone
+          </button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLeaving(false)}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="pip">
       <div className="pip-stage">
@@ -164,7 +185,7 @@ export function PipView(props: {
             <MonitorUp className="icon" />
           </button>
         )}
-        <button type="button" className="ctl leave" onClick={props.onLeave} aria-label="Leave the call">
+        <button type="button" className="ctl leave" onClick={() => (props.onEndAll ? setLeaving(true) : props.onLeave())} aria-label="Leave the call">
           <PhoneOff className="icon" />
         </button>
       </div>

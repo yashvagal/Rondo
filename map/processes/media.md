@@ -19,6 +19,10 @@
   keeps the camera and mic running while a guest waits; before, they stopped after the 4-second hold and restarted
   cold when the guest was let in, and guests had no video or sound until they rejoined.
 - Blur (MediaPipe) and noise suppression (RNNoise) run in the browser (`src/client/media/`).
+  Background start (Dec 29, `src/client/media/blur.ts`): the segmenter tries the GPU and falls back to the CPU;
+  blur is drawn by scaling down and up instead of `ctx.filter` (missing in some browsers). `bgStatus$` (off,
+  loading, on, failed) drives a message under the picker in `Backgrounds.tsx`: loading the first time, and if it
+  can't start, that others see the camera as is and to reload or use Chrome or Edge.
 - Noise filter guards (Dec 18): `wakeAudio` (`src/client/media/wake.ts`) resumes a suspended or interrupted
   AudioContext on the next tap. Apple WebKit (every iOS/iPadOS browser and Mac Safari) skips RNNoise and keeps the
   device's own noise reduction (`noise.ts`, `isAppleWebKit`); any browser bypasses the filter to the raw mic if it
@@ -59,6 +63,9 @@
   the speaker or screen, your view, the last caption and mic, camera, hand and leave; React renders it through a
   portal. It reuses video already pulled for the stage (`stageVideo$` in `Tile.tsx`) instead of pulling again.
   Other browsers float the main video. Chrome may open it when you switch tabs (`enterpictureinpicture`).
+  Leave in the mini window (Dec 29): for the host it asks "Leave, others stay", "End for everyone" or Cancel inside
+  the mini window (`onEndAll`); others leave straight away. Before, it closed the mini window and opened the
+  choice in the call tab, which was hidden behind other windows, so nothing seemed to happen.
   Since Dec 23 the mini window has Present too (anyone allowed to share; `share` prop, `toggleShareFromPip` in
   `Call.tsx`), with "Present instead of <name>" while someone else shares. If the browser won't start a share from
   there, the call window says to use Present there. Presenting re-enables the share source first, since a cancelled

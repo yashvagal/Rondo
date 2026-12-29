@@ -545,6 +545,9 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; height: 24px; 
 .pip-bar { display: flex; justify-content: center; gap: 8px; padding: 8px; }
 .pip .ctl { width: 42px; height: 42px; }
 .pip .ctl.leave { width: 56px; }
+.pip-leave { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 12px; text-align: center; }
+.pip-leave-q { margin: 0; font-weight: 600; color: var(--text); }
+.pip-leave-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
 @media (max-width: 860px) {
   .join-main { grid-template-columns: 1fr; gap: 14px; }

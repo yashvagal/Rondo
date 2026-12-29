@@ -977,7 +977,8 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
             captions={rs.captions}
             handUp={handUp}
             onHand={() => rs.send({ t: "hand", up: !handUp })}
-            onLeave={() => (isHost ? (pip.close(), setMenu("leave")) : leave())}
+            onLeave={leave}
+            onEndAll={isHost ? () => rs.send({ t: "end" }) : undefined}
             share={canShare && (isHost || allow.share) ? { sharing, sharer: sharer && sharer.pid !== selfPid ? sharer.name : undefined, onToggle: toggleShareFromPip } : undefined}
           />,
           pip.win.document.body,
