@@ -46,6 +46,11 @@
 - Ending a call (Dec 23): `local.endCall()` (`src/client/media/local.ts`) lets go of the mic (normally kept open,
   `retainIdleTrack`) and camera, and picture-in-picture closes and stops reopening on tab switches (`usePip(..., live)`),
   however the call ends; before, the mic stayed open and note takers (Granola, Minuet) kept recording.
+- New people's video and sound (Dec 29): a browser announces its tracks to the room only once its own connection
+  is up (`useCall.ts`, `peerConnectionState$` connected), so nobody pulls a new person's tracks before they can flow.
+  Each pulled video (`usePulledVideo` in `Tile.tsx`) and sound (`useRemoteAudio` in `AudioOut.tsx`) is checked after
+  8 seconds (`receivesNothing` in `media/stats.ts`); if no bytes arrived it is pulled again, up to 3 times, and the
+  room logs "media diag: repull" (no names). Log sampling is 100% (`wrangler.jsonc`) while this is watched.
 - Presenting (Dec 23): one presenter at a time. Presenting while someone shares takes over: the Room strips the old
   presenter's screen tracks and sends them `stopShare` with `takeover` (`src/worker/room.ts`, tracks case);
   `replacedScreens` drops a late update that still carries the old screen. A shared screen sits in an absolutely

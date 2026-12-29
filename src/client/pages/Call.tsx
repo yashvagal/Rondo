@@ -40,6 +40,7 @@ import { type Rid, Tile, usePulledVideo, useStageVideo } from "../components/Til
 import { useActiveSpeaker } from "../components/useAudioLevel";
 import { chatSound$, dataSaver$, knockSound$, view$ } from "../media/callPrefs";
 import { playChime } from "../media/chime";
+import { mediaDiag$ } from "../media/stats";
 import type { Local } from "../media/local";
 import { type StageItem, arrange, gridFor } from "../room/layout";
 import { useCall } from "../room/useCall";
@@ -322,6 +323,11 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const selfMicTrack = useObs(local.mic.localMonitorTrack$, null as MediaStreamTrack | null);
   const speaker = useActiveSpeaker(active ? { ...remoteAudio, ...(rs.you && micOn ? { [rs.you.pid]: selfMicTrack } : {}) } : {});
   const pip = usePip(notice, !over);
+  // Silent pulls that had to be made again, reported to the room for its logs (no names).
+  useEffect(() => {
+    const sub = mediaDiag$.subscribe((d) => rs.send({ t: "diag", ...d }));
+    return () => sub.unsubscribe();
+  }, [rs.send]);
   const [fullscreen, setFullscreen] = useState(() => typeof document !== "undefined" && !!document.fullscreenElement);
   const [stageRef, box] = useBox<HTMLElement>();
   // A real function check: some phone browsers list getDisplayMedia but can't share a screen from a web page.
