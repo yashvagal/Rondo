@@ -2,8 +2,7 @@
    raised hands, private chat, the spotlight chip and a host's "please unmute" card. */
 .person { position: relative; }
 .people-list .person.menu-open { background: var(--surface-2); }
-/* Person menus open in the floating layer (FloatingMenu in PeoplePane.tsx); .menu.person-menu outranks the
-   shared .menu rule in styles.css, which is bundled after this file. */
+/* Person menus open in the floating layer (FloatingMenu in PeoplePane.tsx). */
 .menu.person-menu { min-width: 230px; }
 .menu > button.danger { color: var(--danger); }
 .tile-more { position: relative; display: inline-block; }

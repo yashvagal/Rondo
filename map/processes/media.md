@@ -84,7 +84,12 @@
   themselves. Private chat lives in `ChatPane` (`to`).
   Person menus (Dec 29) open in a floating layer (`FloatingMenu` in `PeoplePane.tsx`, used by the People tab
   and tiles) placed beside the button and kept on screen, inside the call's main landmark. In the People tab the
-  menu used to sit inside the row, where the shared `.menu` rule (styles.css loads after controls.css) squeezed
-  it to a thin empty bar with the options spilling out below.
+  menu used to sit inside the row, where the shared `.menu` rule squeezed it to a thin empty bar with the
+  options spilling out below.
+- Stylesheet order (Dec 29): `src/client/main.tsx` imports `styles.css` first, so each page's own stylesheet
+  (activities.css, controls.css and the rest, imported by its component) wins ties with the base rules. Before,
+  the base loaded last and silently beat them (the squeezed person menu, and the timer's minutes box stretched
+  full width). Checked by comparing computed styles in 36 call and home states before and after: only the
+  Activities panel changed.
 - Sounds (knock, chat tick, speaker test) are WAVs built in code (`src/client/media/chime.ts`) and follow the chosen speaker.
 - Shortcuts: Ctrl/Cmd+D mic, Ctrl/Cmd+E camera, Ctrl/Cmd+Shift+H hand, Ctrl/Cmd+Shift+C chat, Esc closes (`Call.tsx`). Full screen is in More.
