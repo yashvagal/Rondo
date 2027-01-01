@@ -735,7 +735,8 @@ export class Room extends DurableObject<Env> {
         // call's logs show how often it happens; no names, a few per person at most.
         const n = (this.diagCount.get(me.pid) ?? 0) + 1;
         this.diagCount.set(me.pid, n);
-        if (n <= 10 && msg.what === "repull" && ["video", "screen", "audio"].includes(String(msg.kind))) console.log("media diag: repull", String(msg.kind), `people=${this.people().filter((p) => p.admitted).length}`);
+        // "unsent": this person's mic or camera is on but its track never went out (useCall.ts).
+        if (n <= 10 && (msg.what === "repull" || msg.what === "unsent") && ["video", "screen", "audio"].includes(String(msg.kind))) console.log(`media diag: ${msg.what}`, String(msg.kind), `people=${this.people().filter((p) => p.admitted).length}`);
         return;
       }
       case "chat": {

@@ -61,7 +61,10 @@
   is up (`useCall.ts`, `peerConnectionState$` connected), so nobody pulls a new person's tracks before they can flow.
   Each pulled video (`usePulledVideo` in `Tile.tsx`) and sound (`useRemoteAudio` in `AudioOut.tsx`) is checked after
   8 seconds (`receivesNothing` in `media/stats.ts`); if no bytes arrived it is pulled again, up to 3 times, and the
-  room logs "media diag: repull" (no names). Log sampling is 100% (`wrangler.jsonc`) while this is watched.
+  room logs "media diag: repull" (no names). Each of the mic and camera is announced as soon as it is ready
+  (`startWith(null)` in `useCall.ts`, Jan 1): a mic that never started sending used to hold back the camera too,
+  so a new phone's video reached nobody. A mic or camera that is on but not going out 15 seconds after the
+  connection is up logs "media diag: unsent" (no names). Log sampling is 100% (`wrangler.jsonc`) while this is watched.
 - Presenting (Dec 23): one presenter at a time. Presenting while someone shares takes over: the Room strips the old
   presenter's screen tracks and sends them `stopShare` with `takeover` (`src/worker/room.ts`, tracks case);
   `replacedScreens` drops a late update that still carries the old screen. A shared screen sits in an absolutely

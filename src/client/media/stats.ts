@@ -69,4 +69,4 @@ export async function receivesNothing(pc: RTCPeerConnection | null, track: Media
 }
 
 // Re-pulls, reported to the room (no names) so the server logs show how often this happens.
-export const mediaDiag$ = new Subject<{ what: "repull"; kind: "video" | "screen" | "audio" }>();
+export const mediaDiag$ = new Subject<{ what: "repull" | "unsent"; kind: "video" | "screen" | "audio" }>();

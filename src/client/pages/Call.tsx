@@ -311,8 +311,17 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
     local.mic.toggleBroadcasting();
   };
   // A camera or mic that was turned on but hasn't started in 10 seconds: say so once, instead of a silent tile.
+  // The message goes away by itself once the device starts.
+  const stallShown = useRef("");
   useEffect(() => {
-    if (camDev.stalled || micDev.stalled) notice(stallText(camDev.stalled, micDev.stalled, false));
+    if (camDev.stalled || micDev.stalled) {
+      stallShown.current = stallText(camDev.stalled, micDev.stalled, false);
+      notice(stallShown.current);
+    } else if (stallShown.current) {
+      const text = stallShown.current;
+      stallShown.current = "";
+      setLocalNotices((n) => n.filter((x) => x !== text));
+    }
   }, [camDev.stalled, micDev.stalled, notice]);
   const toggleMicRef = useRef(toggleMic);
   toggleMicRef.current = toggleMic;

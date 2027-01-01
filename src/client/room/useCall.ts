@@ -1,9 +1,9 @@
 import { PartyTracks } from "partytracks/client";
 import { useEffect, useRef, useState } from "react";
-import { combineLatest, filter, of, switchMap, take } from "rxjs";
+import { combineLatest, filter, of, startWith, switchMap, take, timer as after } from "rxjs";
 import type { Local } from "../media/local";
 import { SelfRecorder } from "../media/recorder";
-import { type Quality, bytesReceived, linkTotals, rateLink } from "../media/stats";
+import { type Quality, bytesReceived, linkTotals, mediaDiag$, rateLink } from "../media/stats";
 import { wakeAudio } from "../media/wake";
 import type { TrackMeta } from "./types";
 
@@ -83,6 +83,8 @@ export function useCall(opts: {
       }, 5_000);
       subs.push({ unsubscribe: () => clearInterval(watchdog) });
 
+      // What the last announcement held, for the unsent-track check below.
+      const sent = { mic: false, cam: false, micOn: false, camOn: false };
       const mic$ = pt.push(local.mic.broadcastTrack$);
       const cam$ = pt.push(local.camera.broadcastTrack$, { sendEncodings$: of(CAMERA_LAYERS) });
       const screen$ = local.screen.video.isBroadcasting$.pipe(switchMap((on) => (on ? pt!.push(local.screen.video.broadcastTrack$) : of(null))));
@@ -91,9 +93,12 @@ export function useCall(opts: {
         // Tell the room about our tracks only once our own connection to Cloudflare is up. Announced earlier,
         // others pulled a new person's video and sound before it could flow, and those pulls could stay silent
         // until the person rejoined (Dec 29).
+        // Each track is announced as soon as it is ready (startWith null): a mic that never started sending
+        // used to hold back the camera too, so a new person's video never reached anyone (seen Jan 1 with a
+        // phone whose camera showed locally while everyone else saw "camera off").
         combineLatest([
-          mic$,
-          cam$,
+          mic$.pipe(startWith(null)),
+          cam$.pipe(startWith(null)),
           screen$,
           screenAudio$,
           local.mic.isBroadcasting$,
@@ -112,7 +117,23 @@ export function useCall(opts: {
           put("screen", screen);
           put("screenAudio", screenAudio);
           sendRef.current({ t: "tracks", tracks, mic: micOn, cam: camOn });
+          Object.assign(sent, { mic: !!tracks.mic, cam: !!tracks.cam, micOn, camOn });
         }),
+      );
+
+      // A mic or camera that is on but whose track still isn't going out 15 seconds after the connection is up:
+      // report it (no names) so the room's logs show it, since nobody else can see or hear that person.
+      subs.push(
+        pt.peerConnectionState$
+          .pipe(
+            filter((s) => s === "connected"),
+            take(1),
+            switchMap(() => after(15_000)),
+          )
+          .subscribe(() => {
+            if (sent.micOn && !sent.mic) mediaDiag$.next({ what: "unsent", kind: "audio" });
+            if (sent.camOn && !sent.cam) mediaDiag$.next({ what: "unsent", kind: "video" });
+          }),
       );
 
       // Usage report every 30 seconds: bytes received since the last report.
