@@ -44,8 +44,10 @@ function remember(dev: Switchable, want$: BehaviorSubject<boolean>, key: string)
 }
 
 function createLocal() {
-  const micOnAtStart = pref("micOn", true);
-  const camOnAtStart = pref("camOn", true);
+  // Every meeting starts with the mic and camera on (Yash, Jan 1); turn them off on the join screen if needed.
+  // Clicks are still saved (micOn, camOn) but no longer decide how the next meeting starts.
+  const micOnAtStart = true;
+  const camOnAtStart = true;
   const mic = getMic({ broadcasting: micOnAtStart, retainIdleTrack: true });
   const camera = getCamera({
     broadcasting: camOnAtStart,

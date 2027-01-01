@@ -53,7 +53,7 @@ import { MutedNudge, SignalIcon, TalkTime, useMutedNudge, usePushToTalk } from "
 import { ChatPane, MOD, type PanelKind, PanelShell, SettingsPane } from "./CallPanels";
 import { InkLayer } from "./Ink";
 import { useLocalRecording } from "./LocalRec";
-import { Preview, Switch, useObs } from "./Join";
+import { Preview, Switch, stallText, useDevice, useObs } from "./Join";
 import { FloatingMenu, PeoplePane, PersonMenu, useOutside } from "./PeoplePane";
 import { PipView, pipSupported, usePip } from "./Pip";
 import type { PartyTracks } from "partytracks/client";
@@ -280,8 +280,10 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
   const maxPeople = useRef(1);
   const isHost = rs.you?.role === "host";
   const micOn = useObs(local.mic.isBroadcasting$, false);
-  const camOn = useObs(local.camera.isBroadcasting$, false);
   const sharing = useObs(local.screen.video.isBroadcasting$, false);
+  // The mic and camera buttons show what you chose, so a slow camera doesn't look off (see useDevice in Join.tsx).
+  const micDev = useDevice(local.mic, local.micWant$);
+  const camDev = useDevice(local.camera, local.camWant$);
   const view = useObs(view$, view$.value);
   const selfMicTrack = useObs(local.mic.localMonitorTrack$, null as MediaStreamTrack | null);
   const speaker = useActiveSpeaker(active ? { ...remoteAudio, ...(rs.you && micOn ? { [rs.you.pid]: selfMicTrack } : {}) } : {});
@@ -304,10 +306,14 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
 
   // Hosts can turn unmuting off for everyone else; the room drops the mic too, this just explains why.
   const toggleMic = () => {
-    if (!micOn && !mayUnmute) return notice("The host turned off unmuting for now. Raise your hand if you want to speak.");
+    if (!micDev.on && !mayUnmute) return notice("The host turned off unmuting for now. Raise your hand if you want to speak.");
     setAsk(null);
     local.mic.toggleBroadcasting();
   };
+  // A camera or mic that was turned on but hasn't started in 10 seconds: say so once, instead of a silent tile.
+  useEffect(() => {
+    if (camDev.stalled || micDev.stalled) notice(stallText(camDev.stalled, micDev.stalled, false));
+  }, [camDev.stalled, micDev.stalled, notice]);
   const toggleMicRef = useRef(toggleMic);
   toggleMicRef.current = toggleMic;
   const talkingByKey = usePushToTalk(micOn, mayUnmute, () => local.mic.startBroadcasting(), () => local.mic.stopBroadcasting());
@@ -750,11 +756,11 @@ export function Call({ seat, onLeave, local }: { seat: Seat; onLeave: () => void
         </div>
 
         <nav className="controls" aria-label="Call controls">
-          <SplitCtl kind="mic" on={micOn} open={menu === "mic"} onMenu={() => toggle("mic")} onToggle={toggleMic} keys={MOD === "Ctrl" ? "Control+D" : "Meta+D"}>
-            {micOn ? <Mic className="icon" /> : <MicOff className="icon" />}
+          <SplitCtl kind="mic" on={micDev.on} open={menu === "mic"} onMenu={() => toggle("mic")} onToggle={toggleMic} keys={MOD === "Ctrl" ? "Control+D" : "Meta+D"}>
+            {micDev.on ? <Mic className="icon" /> : <MicOff className="icon" />}
           </SplitCtl>
-          <SplitCtl kind="camera" on={camOn} open={menu === "camera"} onMenu={() => toggle("camera")} onToggle={() => local.camera.toggleBroadcasting()} keys={MOD === "Ctrl" ? "Control+E" : "Meta+E"}>
-            {camOn ? <Video className="icon" /> : <VideoOff className="icon" />}
+          <SplitCtl kind="camera" on={camDev.on} open={menu === "camera"} onMenu={() => toggle("camera")} onToggle={() => local.camera.toggleBroadcasting()} keys={MOD === "Ctrl" ? "Control+E" : "Meta+E"}>
+            {camDev.on ? <Video className="icon" /> : <VideoOff className="icon" />}
           </SplitCtl>
           {canShare && (isHost || allow.share) && (
             <Ctl className="hide-sm" label={sharing ? "Stop presenting" : sharer ? `Present instead of ${sharer.name}` : "Present your screen"} state={sharing ? "on" : undefined} pressed={sharing} onClick={toggleShare}>

@@ -7,7 +7,7 @@ import { Avatar, VideoEl, stageVideo$ } from "../components/Tile";
 import type { Local } from "../media/local";
 import type { StageItem } from "../room/layout";
 import type { CaptionLine, PersonView } from "../room/types";
-import { useObs } from "./Join";
+import { useDevice, useObs } from "./Join";
 
 interface DocPip {
   requestWindow(opts: { width: number; height: number }): Promise<Window>;
@@ -112,8 +112,9 @@ export function PipView(props: {
 }) {
   const { local } = props;
   const videos = useObs(stageVideo$, stageVideo$.value);
-  const micOn = useObs(local.mic.isBroadcasting$, false);
-  const camOn = useObs(local.camera.isBroadcasting$, false);
+  const micOn = useDevice(local.mic, local.micWant$).on;
+  const camDev = useDevice(local.camera, local.camWant$);
+  const camOn = camDev.on;
   const selfCam = useObs(local.camera.broadcastTrack$, null as MediaStreamTrack | null);
   const mirror = useObs(local.selfMirror$, local.selfMirror());
   const mainPerson = props.main ? props.people.find((p) => p.pid === props.main!.pid) : undefined;
@@ -154,7 +155,7 @@ export function PipView(props: {
         )}
         {self && (
           <div className="pip-self tile">
-            {camOn && selfCam ? <VideoEl track={selfCam} mirror={mirror} /> : <div className="tile-avatar"><Avatar name={self.name} seed={self.pid} /></div>}
+            {camDev.live && selfCam ? <VideoEl track={selfCam} mirror={mirror} /> : <div className="tile-avatar"><Avatar name={self.name} seed={self.pid} /></div>}
           </div>
         )}
         {caption && (

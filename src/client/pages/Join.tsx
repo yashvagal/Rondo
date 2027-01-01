@@ -1,6 +1,6 @@
 import { Mic, MicOff, Video, VideoOff } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import type { Observable } from "rxjs";
+import type { BehaviorSubject, Observable } from "rxjs";
 import { ApiError, type Seat, api, loadSeat, pref, saveSeat, setPref } from "../api";
 import { Brand } from "../components/Brand";
 import { Picker } from "../components/Picker";
@@ -20,6 +20,29 @@ export function useObs<T>(obs$: Observable<T>, initial: T): T {
   }, [obs$]);
   return v;
 }
+
+// What a mic or camera button shows: the person's choice (`want`), not whether frames flow yet. A slow camera
+// used to read "Turn camera on" while it was starting, so a click to turn it on switched it off instead.
+// `stalled` turns true when the device was wanted but hasn't started within 10 seconds (another app or tab is
+// holding it, or the browser is stuck), so the page can say so instead of "Starting camera..." forever.
+export function useDevice(dev: { isBroadcasting$: Observable<boolean> }, want$: BehaviorSubject<boolean>) {
+  const live = useObs(dev.isBroadcasting$, false);
+  const want = useObs(want$, want$.value);
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setStalled(false);
+    if (!want || live) return;
+    const t = setTimeout(() => setStalled(true), 10_000);
+    return () => clearTimeout(t);
+  }, [want, live]);
+  return { on: want, live, stalled };
+}
+
+export const stallText = (cam: boolean, mic: boolean, joining = true) => {
+  const them = cam && mic ? "them" : "it";
+  const what = cam && mic ? "camera and microphone haven't" : cam ? "camera hasn't" : "microphone hasn't";
+  return `Your ${what} started. Another app or browser tab may be using ${them}: close it, or reload this page.${joining ? ` You can still join without ${them}.` : ""}`;
+};
 
 export function Switch({ id, checked, onChange, label }: { id: string; checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -78,10 +101,10 @@ export function NoiseToggle() {
 // let in doesn't restart them cold (a slow camera restart left guests with no video or sound until they rejoined).
 export function Preview() {
   const local = getLocal();
-  const camOn = useObs(local.camera.isBroadcasting$, false);
-  const micOn = useObs(local.mic.isBroadcasting$, false);
+  const cam = useDevice(local.camera, local.camWant$);
+  const mic = useDevice(local.mic, local.micWant$);
+  const camOn = cam.live;
   const camTrack = useObs(local.camera.broadcastTrack$, null as MediaStreamTrack | null);
-  const camWant = useObs(local.camWant$, local.camWant$.value);
   // Watching the mic here makes its on/off state real before joining. Without it the button showed "off"
   // while Rondo still meant to start the mic, and joining turned it on.
   useObs(local.mic.broadcastTrack$, null as MediaStreamTrack | null);
@@ -95,26 +118,31 @@ export function Preview() {
         {camOn && camTrack ? <VideoEl track={camTrack} mirror={mirror} /> : null}
         {!camOn && (
           <div className="preview-off">
-            <span>{camWant ? "Starting camera..." : "Camera is off"}</span>
+            <span>{cam.on ? "Starting camera..." : "Camera is off"}</span>
           </div>
         )}
         <div className="preview-bar">
-          <button type="button" className={`ctl ${micOn ? "" : "off"}`} onClick={() => local.mic.toggleBroadcasting()} aria-pressed={micOn} aria-label={micOn ? "Turn microphone off" : "Turn microphone on"}>
-            {micOn ? <Mic className="icon" /> : <MicOff className="icon" />}
+          <button type="button" className={`ctl ${mic.on ? "" : "off"}`} onClick={() => local.mic.toggleBroadcasting()} aria-pressed={mic.on} aria-label={mic.on ? "Turn microphone off" : "Turn microphone on"}>
+            {mic.on ? <Mic className="icon" /> : <MicOff className="icon" />}
           </button>
           <button type="button"
-            className={`ctl ${camOn ? "" : "off"}`}
+            className={`ctl ${cam.on ? "" : "off"}`}
             onClick={() => local.camera.toggleBroadcasting()}
-            aria-pressed={camOn}
-            aria-label={camOn ? "Turn camera off" : "Turn camera on"}
+            aria-pressed={cam.on}
+            aria-label={cam.on ? "Turn camera off" : "Turn camera on"}
           >
-            {camOn ? <Video className="icon" /> : <VideoOff className="icon" />}
+            {cam.on ? <Video className="icon" /> : <VideoOff className="icon" />}
           </button>
         </div>
       </div>
       {(blocked(camError) || blocked(micError)) && (
         <p className="banner" role="alert" style={{ marginTop: 12 }}>
           Your browser is blocking the {blocked(camError) && blocked(micError) ? "camera and microphone" : blocked(camError) ? "camera" : "microphone"}. Allow it in the address bar, then reload. You can still join without it.
+        </p>
+      )}
+      {!blocked(camError) && !blocked(micError) && (cam.stalled || mic.stalled) && (
+        <p className="banner" role="status" style={{ marginTop: 12 }}>
+          {stallText(cam.stalled, mic.stalled)}
         </p>
       )}
     </div>

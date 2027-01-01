@@ -27,6 +27,12 @@
   AudioContext on the next tap. Apple WebKit (every iOS/iPadOS browser and Mac Safari) skips RNNoise and keeps the
   device's own noise reduction (`noise.ts`, `isAppleWebKit`); any browser bypasses the filter to the raw mic if it
   stays silent while the mic hears speech for 3 seconds (`filterLooksStuck`).
+- Mic and camera state (Jan 1): every meeting starts with both on (`micOnAtStart`/`camOnAtStart` in
+  `src/client/media/local.ts`; clicks are still saved but no longer decide the next start). Buttons on the join
+  screen, in the call bar and in the mini window show the person's choice (`useDevice` in `Join.tsx`), not whether
+  frames flow yet, so a slow camera no longer reads "Turn camera on" and a click no longer switches it off. If a
+  wanted camera or mic hasn't started in 10 seconds, the join screen and the call say so (`stallText`). Found in
+  the Jan 1 live test, when Chrome's camera stopped answering every tab.
 - Session rebuild (Dec 18): `useCall.ts` rebuilds the media session when it hasn't connected for 20 seconds
   (a slow camera used to leave it dead with a 410).
 - Side panel (Dec 10): one card with Chat, People and Settings tabs (`src/client/pages/CallPanels.tsx`). Personal
