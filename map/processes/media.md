@@ -28,7 +28,8 @@
   device's own noise reduction (`noise.ts`, `isAppleWebKit`); any browser bypasses the filter to the raw mic if it
   stays silent while the mic hears speech for 3 seconds (`filterLooksStuck`).
 - Mic and camera state (Jan 1): every meeting starts with both on (`micOnAtStart`/`camOnAtStart` in
-  `src/client/media/local.ts`; clicks are still saved but no longer decide the next start). Buttons on the join
+  `src/client/media/local.ts`), except that a tab keeps its own last choice across reloads (`tabChoice`,
+  sessionStorage), so a reload mid-call never switches on a mic or camera you turned off. Buttons on the join
   screen, in the call bar and in the mini window show the person's choice (`useDevice` in `Join.tsx`), not whether
   frames flow yet, so a slow camera no longer reads "Turn camera on" and a click no longer switches it off. If a
   wanted camera or mic hasn't started in 10 seconds, the join screen and the call say so (`stallText`). Found in

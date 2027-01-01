@@ -90,8 +90,14 @@ export function avatarColor(seed: string) {
   return PALETTE[h % PALETTE.length];
 }
 
+// First letters of the first and last words that start with a letter or digit, so "Yash (host)" is "YH", not "Y(".
 export function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^\p{L}\p{N}]+/u, ""))
+    .filter(Boolean);
   if (parts.length === 0) return "?";
-  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+  const first = (w: string) => [...w][0];
+  return (first(parts[0]) + (parts.length > 1 ? first(parts[parts.length - 1]) : "")).toUpperCase();
 }

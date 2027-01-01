@@ -25,6 +25,7 @@ function remember(dev: Switchable, want$: BehaviorSubject<boolean>, key: string)
   const choose = (on: boolean) => {
     want$.next(on);
     setPref(key, on);
+    setTabChoice(key, on);
     apply(on);
   };
   dev.startBroadcasting = () => choose(true);
@@ -43,11 +44,27 @@ function remember(dev: Switchable, want$: BehaviorSubject<boolean>, key: string)
   };
 }
 
+// This tab's own mic and camera choice (sessionStorage: kept across reloads in this tab, not shared with new tabs).
+function tabChoice(key: string): boolean | null {
+  try {
+    const v = sessionStorage.getItem(`rondo-${key}`);
+    return v === null ? null : v === "true";
+  } catch {
+    return null;
+  }
+}
+function setTabChoice(key: string, on: boolean) {
+  try {
+    sessionStorage.setItem(`rondo-${key}`, String(on));
+  } catch {}
+}
+
 function createLocal() {
   // Every meeting starts with the mic and camera on (Yash, Jan 1); turn them off on the join screen if needed.
-  // Clicks are still saved (micOn, camOn) but no longer decide how the next meeting starts.
-  const micOnAtStart = true;
-  const camOnAtStart = true;
+  // Within one tab the last choice holds (tabChoice), so a reload or a rejoin in the middle of a call never
+  // switches on a mic or camera you had turned off.
+  const micOnAtStart = tabChoice("micOn") ?? true;
+  const camOnAtStart = tabChoice("camOn") ?? true;
   const mic = getMic({ broadcasting: micOnAtStart, retainIdleTrack: true });
   const camera = getCamera({
     broadcasting: camOnAtStart,
